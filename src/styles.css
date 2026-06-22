@@ -31,10 +31,67 @@ body {
   border-bottom: 1px solid #f0f0f0;
 }
 
+.app-header-title,
+.page-title {
+  margin: 0;
+}
+
 .app-content {
   padding: 24px;
 }
 
-.placeholder-card {
-  max-width: 760px;
+.page-header {
+  margin-bottom: 16px;
+}
+
+.filter-row {
+  margin-bottom: 16px;
+}
+
+.sidebar-footer {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 16px;
+}
+
+.center-screen {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.login-page {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #f5f5f5;
+  padding: 24px;
+}
+
+.login-card {
+  width: min(420px, 100%);
+}
+
+.summary-grid {
+  margin-bottom: 16px;
+}
+
+.print-modal .ant-modal-body {
+  background: #fff;
+}
+
+@media print {
+  .ant-layout-sider,
+  .app-header,
+  .ant-modal-footer,
+  .no-print {
+    display: none;
+  }
+
+  .app-content {
+    padding: 0;
+  }
 }

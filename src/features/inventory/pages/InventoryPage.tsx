@@ -1,0 +1,127 @@
+import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
+import { App, Button, Card, Form, Input, InputNumber, Modal, Popconfirm, Row, Select, Space, Table } from 'antd';
+import { ColumnsType } from 'antd/es/table';
+import { useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import PageHeader from '../../../shared/components/PageHeader';
+import StatusTag from '../../../shared/components/StatusTag';
+import { INVENTORY_CATEGORIES, INVENTORY_STATUSES, INVENTORY_UNITS } from '../../../shared/constants/appConstants';
+import { InventoryItem } from '../../../shared/types/domain';
+import { formatCurrency } from '../../../shared/utils/formatters';
+import {
+  createInventoryItem,
+  deleteInventoryItem,
+  getInventorySummary,
+  listInventory,
+  updateInventoryItem
+} from '../services/inventoryService';
+
+interface InventoryFormValues {
+  name: string;
+  category: string;
+  unit: string;
+  totalQuantity: number;
+  purchasePricePerUnit: number;
+  notes?: string;
+}
+
+export default function InventoryPage() {
+  const [form] = Form.useForm<InventoryFormValues>();
+  const { message } = App.useApp();
+  const queryClient = useQueryClient();
+  const [status, setStatus] = useState<string | undefined>();
+  const [category, setCategory] = useState<string | undefined>();
+  const [editingItem, setEditingItem] = useState<InventoryItem | null>(null);
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const query = useQuery({ queryKey: ['inventory', status, category], queryFn: () => listInventory({ status, category }) });
+  const summaryQuery = useQuery({ queryKey: ['inventory-summary'], queryFn: getInventorySummary });
+  const saveMutation = useMutation({
+    mutationFn: (values: InventoryFormValues) => editingItem ? updateInventoryItem(editingItem.id, values) : createInventoryItem(values),
+    onSuccess: async () => {
+      message.success('Inventory saved');
+      setIsModalOpen(false);
+      setEditingItem(null);
+      form.resetFields();
+      await queryClient.invalidateQueries({ queryKey: ['inventory'] });
+      await queryClient.invalidateQueries({ queryKey: ['inventory-summary'] });
+    }
+  });
+  const deleteMutation = useMutation({
+    mutationFn: deleteInventoryItem,
+    onSuccess: async () => {
+      message.success('Inventory item deleted');
+      await queryClient.invalidateQueries({ queryKey: ['inventory'] });
+    }
+  });
+
+  const columns = useMemo<ColumnsType<InventoryItem>>(
+    () => [
+      { title: 'Name', dataIndex: 'name' },
+      { title: 'Category', dataIndex: 'category' },
+      { title: 'Unit', dataIndex: 'unit' },
+      { title: 'Available Qty', dataIndex: 'availableQuantity' },
+      { title: 'Consumed Qty', dataIndex: 'consumedQuantity' },
+      { title: 'Price/Unit', render: (_, record) => formatCurrency(record.purchasePricePerUnit) },
+      { title: 'Total Value', render: (_, record) => formatCurrency(Number(record.availableQuantity) * Number(record.purchasePricePerUnit)) },
+      { title: 'Status', render: (_, record) => <StatusTag value={record.status} mode="badge" /> },
+      {
+        title: 'Actions',
+        render: (_, record) => (
+          <Space>
+            <Button aria-label="Edit inventory item" icon={<EditOutlined />} onClick={() => handleEdit(record)} />
+            <Popconfirm title="Delete inventory item?" onConfirm={() => deleteMutation.mutate(record.id)}>
+              <Button aria-label="Delete inventory item" danger icon={<DeleteOutlined />} />
+            </Popconfirm>
+          </Space>
+        )
+      }
+    ],
+    [deleteMutation]
+  );
+
+  const handleAdd = () => {
+    setEditingItem(null);
+    form.resetFields();
+    setIsModalOpen(true);
+  };
+
+  const handleEdit = (item: InventoryItem) => {
+    setEditingItem(item);
+    form.setFieldsValue({
+      name: item.name,
+      category: item.category,
+      unit: item.unit,
+      totalQuantity: Number(item.totalQuantity),
+      purchasePricePerUnit: Number(item.purchasePricePerUnit),
+      notes: item.notes ?? undefined
+    });
+    setIsModalOpen(true);
+  };
+
+  return (
+    <>
+      <PageHeader title="Inventory" actions={<Button type="primary" icon={<PlusOutlined />} onClick={handleAdd}>Add Item</Button>} />
+      <Row gutter={[16, 16]} className="summary-grid">
+        <Card>Total Items: {summaryQuery.data?.totalItems ?? 0}</Card>
+        <Card>Total Value: {formatCurrency(summaryQuery.data?.totalValue)}</Card>
+        <Card>Low Stock: {summaryQuery.data?.lowStockCount ?? 0}</Card>
+        <Card>Out of Stock: {summaryQuery.data?.outOfStockCount ?? 0}</Card>
+      </Row>
+      <Space className="filter-row">
+        <Select allowClear placeholder="Status" style={{ width: 180 }} options={INVENTORY_STATUSES.map((value) => ({ value, label: value }))} onChange={setStatus} />
+        <Select allowClear placeholder="Category" style={{ width: 180 }} options={INVENTORY_CATEGORIES.map((value) => ({ value, label: value }))} onChange={setCategory} />
+      </Space>
+      <Table rowKey="id" columns={columns} dataSource={query.data?.data ?? []} loading={query.isLoading} pagination={{ total: query.data?.meta.total }} />
+      <Modal title={editingItem ? 'Edit Item' : 'Add Item'} open={isModalOpen} onCancel={() => setIsModalOpen(false)} onOk={() => form.submit()}>
+        <Form form={form} layout="vertical" onFinish={(values) => saveMutation.mutate(values)}>
+          <Form.Item name="name" label="Name" rules={[{ required: true }]}><Input /></Form.Item>
+          <Form.Item name="category" label="Category" rules={[{ required: true }]}><Select options={INVENTORY_CATEGORIES.map((value) => ({ value, label: value }))} /></Form.Item>
+          <Form.Item name="unit" label="Unit" rules={[{ required: true }]}><Select options={INVENTORY_UNITS.map((value) => ({ value, label: value }))} /></Form.Item>
+          <Form.Item name="totalQuantity" label="Total Quantity" rules={[{ required: true }]}><InputNumber min={0} precision={2} style={{ width: '100%' }} /></Form.Item>
+          <Form.Item name="purchasePricePerUnit" label="Purchase Price Per Unit" rules={[{ required: true }]}><InputNumber min={0} precision={2} style={{ width: '100%' }} /></Form.Item>
+          <Form.Item name="notes" label="Notes"><Input.TextArea rows={3} /></Form.Item>
+        </Form>
+      </Modal>
+    </>
+  );
+}

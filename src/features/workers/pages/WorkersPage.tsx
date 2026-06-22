@@ -1,0 +1,222 @@
+import { EyeOutlined, PlusOutlined } from '@ant-design/icons';
+import { App, Button, Card, Drawer, Form, Input, InputNumber, Modal, Popconfirm, Space, Table, Tabs, Typography } from 'antd';
+import { ColumnsType } from 'antd/es/table';
+import { useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import PageHeader from '../../../shared/components/PageHeader';
+import { Worker } from '../../../shared/types/domain';
+import { formatCurrency } from '../../../shared/utils/formatters';
+import {
+  createWorker,
+  deactivateWorker,
+  getSalaryPreview,
+  listAdvances,
+  listSalaryHistory,
+  listWorkers,
+  processAllSalaries,
+  recordAdvance,
+  updateWorker
+} from '../services/workersService';
+
+interface WorkerFormValues {
+  name: string;
+  cnic?: string;
+  phone?: string;
+  role?: string;
+  monthlySalary: number;
+  joiningDate: string;
+}
+
+interface AdvanceFormValues {
+  amount: number;
+  reason?: string;
+  takenOn: string;
+}
+
+export default function WorkersPage() {
+  const [workerForm] = Form.useForm<WorkerFormValues>();
+  const [advanceForm] = Form.useForm<AdvanceFormValues>();
+  const { message, notification, modal } = App.useApp();
+  const queryClient = useQueryClient();
+  const [editingWorker, setEditingWorker] = useState<Worker | null>(null);
+  const [viewingWorker, setViewingWorker] = useState<Worker | null>(null);
+  const [isWorkerModalOpen, setIsWorkerModalOpen] = useState(false);
+  const [isAdvanceModalOpen, setIsAdvanceModalOpen] = useState(false);
+  const workersQuery = useQuery({ queryKey: ['workers'], queryFn: () => listWorkers() });
+  const previewQuery = useQuery({ queryKey: ['salary-preview'], queryFn: getSalaryPreview });
+  const advancesQuery = useQuery({
+    queryKey: ['advances', viewingWorker?.id],
+    queryFn: () => listAdvances(viewingWorker?.id ?? 0),
+    enabled: Boolean(viewingWorker)
+  });
+  const salaryHistoryQuery = useQuery({
+    queryKey: ['salary-history', viewingWorker?.id],
+    queryFn: () => listSalaryHistory(viewingWorker?.id ?? 0),
+    enabled: Boolean(viewingWorker)
+  });
+
+  const saveMutation = useMutation({
+    mutationFn: (values: WorkerFormValues) => editingWorker ? updateWorker(editingWorker.id, values) : createWorker(values),
+    onSuccess: async () => {
+      message.success('Worker saved');
+      setIsWorkerModalOpen(false);
+      setEditingWorker(null);
+      workerForm.resetFields();
+      await queryClient.invalidateQueries({ queryKey: ['workers'] });
+      await queryClient.invalidateQueries({ queryKey: ['salary-preview'] });
+    }
+  });
+  const advanceMutation = useMutation({
+    mutationFn: (values: AdvanceFormValues) => recordAdvance(viewingWorker?.id ?? 0, values),
+    onSuccess: async () => {
+      message.success('Advance recorded');
+      setIsAdvanceModalOpen(false);
+      advanceForm.resetFields();
+      await queryClient.invalidateQueries({ queryKey: ['workers'] });
+      await queryClient.invalidateQueries({ queryKey: ['advances'] });
+      await queryClient.invalidateQueries({ queryKey: ['salary-preview'] });
+    }
+  });
+  const processMutation = useMutation({
+    mutationFn: () => processAllSalaries(false),
+    onSuccess: (result) => {
+      notification.success({
+        message: 'Salary payment processed',
+        description: `${result.processed} workers paid. Total ${formatCurrency(result.totalPaid)}. Advance deducted ${formatCurrency(result.totalAdvanceDeducted)}.`
+      });
+      queryClient.invalidateQueries({ queryKey: ['workers'] });
+    }
+  });
+
+  const columns = useMemo<ColumnsType<Worker>>(
+    () => [
+      { title: 'Name', dataIndex: 'name' },
+      { title: 'CNIC', dataIndex: 'cnic' },
+      { title: 'Role', dataIndex: 'role' },
+      { title: 'Monthly Salary', render: (_, record) => formatCurrency(record.monthlySalary) },
+      { title: 'Weekly Salary', render: (_, record) => formatCurrency(record.weeklySalary) },
+      { title: 'Pending Advance', render: (_, record) => formatCurrency(record.pendingAdvance) },
+      {
+        title: 'Actions',
+        render: (_, record) => (
+          <Space>
+            <Button aria-label="View worker" icon={<EyeOutlined />} onClick={() => setViewingWorker(record)} />
+            <Button onClick={() => handleEdit(record)}>Edit</Button>
+            <Popconfirm title="Deactivate worker?" onConfirm={() => deactivateWorker(record.id).then(() => queryClient.invalidateQueries({ queryKey: ['workers'] }))}>
+              <Button danger>Deactivate</Button>
+            </Popconfirm>
+          </Space>
+        )
+      }
+    ],
+    [queryClient]
+  );
+
+  const handleAdd = () => {
+    setEditingWorker(null);
+    workerForm.resetFields();
+    setIsWorkerModalOpen(true);
+  };
+
+  const handleEdit = (worker: Worker) => {
+    setEditingWorker(worker);
+    workerForm.setFieldsValue({
+      name: worker.name,
+      cnic: worker.cnic ?? undefined,
+      phone: worker.phone ?? undefined,
+      role: worker.role ?? undefined,
+      monthlySalary: Number(worker.monthlySalary),
+      joiningDate: worker.joiningDate
+    });
+    setIsWorkerModalOpen(true);
+  };
+
+  const handleProcessAll = () => {
+    modal.confirm({
+      title: 'Process all weekly payments?',
+      content: 'Pending advances will be deducted automatically.',
+      onOk: () => processMutation.mutate()
+    });
+  };
+
+  return (
+    <>
+      <PageHeader title="Workers & Salaries" />
+      <Tabs
+        items={[
+          {
+            key: 'workers',
+            label: 'Workers',
+            children: (
+              <>
+                <Button type="primary" icon={<PlusOutlined />} onClick={handleAdd} className="filter-row">Add Worker</Button>
+                <Table rowKey="id" columns={columns} dataSource={workersQuery.data?.data ?? []} loading={workersQuery.isLoading} />
+              </>
+            )
+          },
+          {
+            key: 'salary',
+            label: 'Process Saturday Payment',
+            children: (
+              <Card title="Process Weekly Salary Payment">
+                <Table
+                  rowKey={(record) => record.worker.id}
+                  dataSource={previewQuery.data ?? []}
+                  columns={[
+                    { title: 'Worker Name', render: (_, record) => record.worker.name },
+                    { title: 'Weekly Salary', render: (_, record) => formatCurrency(record.worker.weeklySalary) },
+                    { title: 'Pending Advance', render: (_, record) => formatCurrency(record.worker.pendingAdvance) },
+                    { title: 'Net Payment', render: (_, record) => formatCurrency(record.netPayment) }
+                  ]}
+                  pagination={false}
+                />
+                <Space direction="vertical" size="middle">
+                  <Button type="primary" onClick={handleProcessAll}>Process All Payments</Button>
+                  <Typography.Text type="secondary">Payments can only be processed on Saturdays. Pending advances are deducted automatically.</Typography.Text>
+                </Space>
+              </Card>
+            )
+          }
+        ]}
+      />
+      <Modal title={editingWorker ? 'Edit Worker' : 'Add Worker'} open={isWorkerModalOpen} onCancel={() => setIsWorkerModalOpen(false)} onOk={() => workerForm.submit()}>
+        <Form form={workerForm} layout="vertical" onFinish={(values) => saveMutation.mutate(values)}>
+          <Form.Item name="name" label="Name" rules={[{ required: true }]}><Input /></Form.Item>
+          <Form.Item name="cnic" label="CNIC"><Input /></Form.Item>
+          <Form.Item name="phone" label="Phone"><Input /></Form.Item>
+          <Form.Item name="role" label="Role"><Input /></Form.Item>
+          <Form.Item name="monthlySalary" label="Monthly Salary" rules={[{ required: true }]}><InputNumber min={0} precision={2} style={{ width: '100%' }} /></Form.Item>
+          <Form.Item shouldUpdate noStyle>
+            {() => <Typography.Text type="secondary">Weekly Salary = {formatCurrency(Number(workerForm.getFieldValue('monthlySalary') ?? 0) / 4)}</Typography.Text>}
+          </Form.Item>
+          <Form.Item name="joiningDate" label="Joining Date" rules={[{ required: true }]}><Input type="date" /></Form.Item>
+        </Form>
+      </Modal>
+      <Drawer title="Worker Details" open={Boolean(viewingWorker)} onClose={() => setViewingWorker(null)} width={720}>
+        <Typography.Title level={4}>{viewingWorker?.name}</Typography.Title>
+        <Button type="primary" onClick={() => setIsAdvanceModalOpen(true)}>Record Advance (Peshgi)</Button>
+        <Tabs
+          items={[
+            {
+              key: 'advances',
+              label: 'Advances',
+              children: <Table rowKey="id" dataSource={advancesQuery.data ?? []} columns={[{ title: 'Date', dataIndex: 'takenOn' }, { title: 'Amount', dataIndex: 'amount' }, { title: 'Reason', dataIndex: 'reason' }, { title: 'Deducted', dataIndex: 'isDeducted', render: (value) => value ? 'Yes' : 'No' }]} />
+            },
+            {
+              key: 'salary',
+              label: 'Salary History',
+              children: <Table rowKey="id" dataSource={salaryHistoryQuery.data ?? []} columns={[{ title: 'Date', dataIndex: 'paymentDate' }, { title: 'Week #', dataIndex: 'weekNumber' }, { title: 'Gross', dataIndex: 'grossAmount' }, { title: 'Advance Deducted', dataIndex: 'advanceDeducted' }, { title: 'Net Paid', dataIndex: 'netAmount' }]} />
+            }
+          ]}
+        />
+      </Drawer>
+      <Modal title="Record Advance" open={isAdvanceModalOpen} onCancel={() => setIsAdvanceModalOpen(false)} onOk={() => advanceForm.submit()}>
+        <Form form={advanceForm} layout="vertical" onFinish={(values) => advanceMutation.mutate(values)}>
+          <Form.Item name="amount" label="Amount" rules={[{ required: true }]}><InputNumber min={1} precision={2} style={{ width: '100%' }} /></Form.Item>
+          <Form.Item name="takenOn" label="Taken On" rules={[{ required: true }]}><Input type="date" /></Form.Item>
+          <Form.Item name="reason" label="Reason"><Input.TextArea rows={3} /></Form.Item>
+        </Form>
+      </Modal>
+    </>
+  );
+}
