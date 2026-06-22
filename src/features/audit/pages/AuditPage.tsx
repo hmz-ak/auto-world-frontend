@@ -63,11 +63,11 @@ export default function AuditPage() {
           <Form.List name="items">
             {(fields, { add, remove }) => (
               <Space direction="vertical" style={{ width: '100%' }}>
-                {fields.map((field) => (
-                  <Space key={field.key} align="baseline">
-                    <Form.Item {...field} name={[field.name, 'inventoryItemId']} rules={[{ required: true }]}><Select style={{ width: 280 }} placeholder="Inventory Item" options={(inventoryQuery.data?.data ?? []).map((item) => ({ value: item.id, label: `${item.name} (${item.availableQuantity} ${item.unit} available)` }))} /></Form.Item>
-                    <Form.Item {...field} name={[field.name, 'quantityConsumed']} rules={[{ required: true }]}><InputNumber min={0.01} precision={2} placeholder="Quantity" /></Form.Item>
-                    <Button aria-label="Remove consumed item" icon={<DeleteOutlined />} onClick={() => remove(field.name)} />
+                {fields.map(({ key, name, ...restField }) => (
+                  <Space key={key} align="baseline">
+                    <Form.Item {...restField} name={[name, 'inventoryItemId']} rules={[{ required: true }]}><Select style={{ width: 280 }} placeholder="Inventory Item" options={(inventoryQuery.data?.data ?? []).map((item) => ({ value: item.id, label: `${item.name} (${item.availableQuantity} ${item.unit} available)` }))} /></Form.Item>
+                    <Form.Item {...restField} name={[name, 'quantityConsumed']} rules={[{ required: true }]}><InputNumber min={0.01} precision={2} placeholder="Quantity" /></Form.Item>
+                    <Button aria-label="Remove consumed item" icon={<DeleteOutlined />} onClick={() => remove(name)} />
                   </Space>
                 ))}
                 <Button onClick={() => add()} icon={<PlusOutlined />}>Add Consumed Item</Button>

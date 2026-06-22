@@ -8,6 +8,7 @@ import {
   LogoutOutlined,
   ShoppingCartOutlined,
   TeamOutlined,
+  UserOutlined,
   WalletOutlined
 } from '@ant-design/icons';
 import { Button, Layout, Menu, type MenuProps } from 'antd';
@@ -18,6 +19,7 @@ const { Sider } = Layout;
 
 const items: MenuProps['items'] = [
   { key: '/', icon: <DashboardOutlined />, label: 'Dashboard' },
+  { key: '/clients', icon: <UserOutlined />, label: 'Clients' },
   { key: '/inventory', icon: <InboxOutlined />, label: 'Inventory' },
   { key: '/workers', icon: <TeamOutlined />, label: 'Workers & Salaries' },
   { key: '/purchase-orders', icon: <ShoppingCartOutlined />, label: 'Purchase Orders' },

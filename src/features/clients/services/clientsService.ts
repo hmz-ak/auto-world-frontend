@@ -14,6 +14,6 @@ export function updateClient(id: number, data: Partial<Client>) {
   return requestData<Client>({ url: API.CLIENTS.DETAIL(id), method: 'PATCH', data });
 }
 
-export function deleteClient(id: number) {
-  return requestData<Client>({ url: API.CLIENTS.DETAIL(id), method: 'DELETE' });
+export function setClientActive(id: number, isActive: boolean) {
+  return updateClient(id, { isActive });
 }

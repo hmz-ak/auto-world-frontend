@@ -1,9 +1,9 @@
 import { API } from '../../../config/api';
 import { requestData, requestPage } from '../../../shared/services/apiClient';
-import { Receipt } from '../../../shared/types/domain';
+import { Receipt, ReceiptListItem } from '../../../shared/types/domain';
 
 export function listReceipts(params: Record<string, unknown> = {}) {
-  return requestPage<Receipt>({ url: API.RECEIPTS.LIST, method: 'GET', params });
+  return requestPage<ReceiptListItem>({ url: API.RECEIPTS.LIST, method: 'GET', params });
 }
 
 export function getReceipt(id: number) {

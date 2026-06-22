@@ -5,6 +5,7 @@ export interface Client {
   phone?: string | null;
   address?: string | null;
   isActive: boolean;
+  createdAt?: string;
 }
 
 export interface InventoryItem {
@@ -51,6 +52,20 @@ export interface PurchaseOrder {
   totalAmount: number;
   notes?: string | null;
   items?: PurchaseOrderItem[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface PurchaseOrderListItem {
+  id: number;
+  orderNumber: string;
+  clientId: number;
+  clientName: string;
+  orderDate: string;
+  deliveryDate?: string | null;
+  status: string;
+  totalAmount: number;
+  itemCount: number;
 }
 
 export interface ReceiptItem {
@@ -64,14 +79,31 @@ export interface ReceiptItem {
 export interface Receipt {
   id: number;
   receiptNumber: string;
-  client: Client;
-  purchaseOrder?: PurchaseOrder | null;
+  client?: Client;
+  clientId?: number;
+  clientName?: string;
+  purchaseOrderId?: number | null;
+  purchaseOrderNumber?: string | null;
   issueDate: string;
   subtotal: number;
   taxAmount: number;
   totalAmount: number;
   notes?: string | null;
   items?: ReceiptItem[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface ReceiptListItem {
+  id: number;
+  receiptNumber: string;
+  clientId: number;
+  clientName: string;
+  purchaseOrderId: number | null;
+  purchaseOrderNumber: string | null;
+  issueDate: string;
+  totalAmount: number;
+  itemCount: number;
 }
 
 export interface AuditLog {
@@ -118,4 +150,5 @@ export interface MonthlySeriesPoint {
   month: string;
   revenue: number;
   expenses: number;
+  netProfit?: number;
 }

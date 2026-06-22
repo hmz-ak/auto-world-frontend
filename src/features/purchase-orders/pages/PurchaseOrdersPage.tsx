@@ -1,15 +1,17 @@
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
-import { App, Button, Drawer, Form, Input, InputNumber, Popconfirm, Select, Space, Table } from 'antd';
-import { ColumnsType } from 'antd/es/table';
-import { useMemo, useState } from 'react';
+import { CloseCircleOutlined, DeleteOutlined, EyeOutlined, PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { App, Button, Drawer, Form, Input, InputNumber, Popconfirm, Select, Space, Table } from 'antd';
+import type { ColumnsType } from 'antd/es/table';
+import { useCallback, useMemo, useState } from 'react';
 import PageHeader from '../../../shared/components/PageHeader';
 import StatusTag from '../../../shared/components/StatusTag';
 import { ORDER_STATUSES } from '../../../shared/constants/appConstants';
-import { PurchaseOrder } from '../../../shared/types/domain';
+import type { PurchaseOrderListItem } from '../../../shared/types/domain';
 import { formatCurrency } from '../../../shared/utils/formatters';
 import { listClients } from '../../clients/services/clientsService';
-import { cancelPurchaseOrder, createPurchaseOrder, listPurchaseOrders, updatePurchaseOrder } from '../services/purchaseOrdersService';
+import { ReceiptDrawer } from '../../receipts';
+import PurchaseOrderDetailModal from '../components/PurchaseOrderDetailModal';
+import { cancelPurchaseOrder, createPurchaseOrder, listPurchaseOrders } from '../services/purchaseOrdersService';
 
 export default function PurchaseOrdersPage() {
   const [form] = Form.useForm();
@@ -18,8 +20,19 @@ export default function PurchaseOrdersPage() {
   const [clientId, setClientId] = useState<number | undefined>();
   const [status, setStatus] = useState<string | undefined>();
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
-  const ordersQuery = useQuery({ queryKey: ['purchase-orders', clientId, status], queryFn: () => listPurchaseOrders({ clientId, status }) });
-  const clientsQuery = useQuery({ queryKey: ['clients'], queryFn: () => listClients({ isActive: true, limit: 100 }) });
+  const [selectedOrderId, setSelectedOrderId] = useState<number | null>(null);
+  const [receiptOrderId, setReceiptOrderId] = useState<number | null>(null);
+  const [isReceiptDrawerOpen, setIsReceiptDrawerOpen] = useState(false);
+
+  const ordersQuery = useQuery({
+    queryKey: ['purchase-orders', clientId, status],
+    queryFn: () => listPurchaseOrders({ clientId, status })
+  });
+  const clientsQuery = useQuery({
+    queryKey: ['clients'],
+    queryFn: () => listClients({ isActive: true, limit: 100 })
+  });
+
   const createMutation = useMutation({
     mutationFn: createPurchaseOrder,
     onSuccess: async () => {
@@ -30,65 +43,147 @@ export default function PurchaseOrdersPage() {
     }
   });
 
-  const columns = useMemo<ColumnsType<PurchaseOrder>>(
+  const cancelMutation = useMutation({
+    mutationFn: cancelPurchaseOrder,
+    onSuccess: async () => {
+      message.success('Order cancelled');
+      await queryClient.invalidateQueries({ queryKey: ['purchase-orders'] });
+    }
+  });
+
+  const handleGenerateReceipt = useCallback((orderId: number) => {
+    setSelectedOrderId(null);
+    setReceiptOrderId(orderId);
+    setIsReceiptDrawerOpen(true);
+  }, []);
+
+  const handleReceiptDrawerClose = useCallback(() => {
+    setIsReceiptDrawerOpen(false);
+    setReceiptOrderId(null);
+  }, []);
+
+  const columns = useMemo<ColumnsType<PurchaseOrderListItem>>(
     () => [
       { title: 'Order #', dataIndex: 'orderNumber' },
-      { title: 'Client', render: (_, record) => record.client?.name },
+      { title: 'Client', dataIndex: 'clientName' },
       { title: 'Order Date', dataIndex: 'orderDate' },
-      { title: 'Delivery Date', dataIndex: 'deliveryDate' },
+      { title: 'Delivery Date', render: (_, record) => record.deliveryDate ?? '-' },
+      { title: 'Items', dataIndex: 'itemCount' },
       { title: 'Total', render: (_, record) => formatCurrency(record.totalAmount) },
       { title: 'Status', render: (_, record) => <StatusTag value={record.status} /> },
       {
         title: 'Actions',
         render: (_, record) => (
           <Space>
-            <Select
-              value={record.status}
-              style={{ width: 160 }}
-              options={ORDER_STATUSES.map((value) => ({ value, label: value }))}
-              onChange={(nextStatus) => updatePurchaseOrder(record.id, { status: nextStatus }).then(() => queryClient.invalidateQueries({ queryKey: ['purchase-orders'] }))}
-            />
-            <Popconfirm title="Cancel order?" onConfirm={() => cancelPurchaseOrder(record.id).then(() => queryClient.invalidateQueries({ queryKey: ['purchase-orders'] }))}>
-              <Button danger>Cancel</Button>
+            <Button aria-label="View purchase order" icon={<EyeOutlined />} onClick={() => setSelectedOrderId(record.id)} />
+            <Popconfirm title="Cancel order?" onConfirm={() => cancelMutation.mutate(record.id)}>
+              <Button
+                aria-label="Cancel order"
+                danger
+                disabled={record.status === 'COMPLETED' || record.status === 'CANCELLED'}
+                icon={<CloseCircleOutlined />}
+                loading={cancelMutation.isPending}
+              />
             </Popconfirm>
           </Space>
         )
       }
     ],
-    [queryClient]
+    [cancelMutation]
   );
 
   return (
     <>
-      <PageHeader title="Purchase Orders" actions={<Button type="primary" icon={<PlusOutlined />} onClick={() => setIsDrawerOpen(true)}>New Order</Button>} />
+      <PageHeader
+        title="Purchase Orders"
+        actions={
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => setIsDrawerOpen(true)}>
+            New Order
+          </Button>
+        }
+      />
+
       <Space className="filter-row">
-        <Select allowClear placeholder="Client" style={{ width: 220 }} options={(clientsQuery.data?.data ?? []).map((client) => ({ value: client.id, label: client.name }))} onChange={setClientId} />
-        <Select allowClear placeholder="Status" style={{ width: 180 }} options={ORDER_STATUSES.map((value) => ({ value, label: value }))} onChange={setStatus} />
+        <Select
+          allowClear
+          placeholder="Client"
+          style={{ width: 220 }}
+          options={(clientsQuery.data?.data ?? []).map((client) => ({ value: client.id, label: client.name }))}
+          onChange={setClientId}
+        />
+        <Select
+          allowClear
+          placeholder="Status"
+          style={{ width: 180 }}
+          options={ORDER_STATUSES.map((value) => ({ value, label: value }))}
+          onChange={setStatus}
+        />
       </Space>
+
       <Table rowKey="id" columns={columns} dataSource={ordersQuery.data?.data ?? []} loading={ordersQuery.isLoading} />
-      <Drawer title="New Order" open={isDrawerOpen} onClose={() => setIsDrawerOpen(false)} width={760} extra={<Button type="primary" onClick={() => form.submit()}>Create Order</Button>}>
+
+      <Drawer
+        title="New Order"
+        open={isDrawerOpen}
+        onClose={() => setIsDrawerOpen(false)}
+        width={760}
+        extra={
+          <Button type="primary" loading={createMutation.isPending} onClick={() => form.submit()}>
+            Create Order
+          </Button>
+        }
+      >
         <Form form={form} layout="vertical" initialValues={{ lineItems: [{}] }} onFinish={(values) => createMutation.mutate(values)}>
-          <Form.Item name="clientId" label="Client" rules={[{ required: true }]}><Select options={(clientsQuery.data?.data ?? []).map((client) => ({ value: client.id, label: client.name }))} /></Form.Item>
-          <Form.Item name="orderDate" label="Order Date" rules={[{ required: true }]}><Input type="date" /></Form.Item>
-          <Form.Item name="deliveryDate" label="Delivery Date"><Input type="date" /></Form.Item>
-          <Form.Item name="notes" label="Notes"><Input.TextArea rows={2} /></Form.Item>
+          <Form.Item name="clientId" label="Client" rules={[{ required: true }]}>
+            <Select options={(clientsQuery.data?.data ?? []).map((client) => ({ value: client.id, label: client.name }))} />
+          </Form.Item>
+          <Form.Item name="orderDate" label="Order Date" rules={[{ required: true }]}>
+            <Input type="date" />
+          </Form.Item>
+          <Form.Item name="deliveryDate" label="Delivery Date">
+            <Input type="date" />
+          </Form.Item>
+          <Form.Item name="notes" label="Notes">
+            <Input.TextArea rows={2} />
+          </Form.Item>
           <Form.List name="lineItems">
             {(fields, { add, remove }) => (
               <Space direction="vertical" style={{ width: '100%' }}>
-                {fields.map((field) => (
-                  <Space key={field.key} align="baseline">
-                    <Form.Item {...field} name={[field.name, 'productName']} rules={[{ required: true }]}><Input placeholder="Product Name" /></Form.Item>
-                    <Form.Item {...field} name={[field.name, 'quantity']} rules={[{ required: true }]}><InputNumber min={0.01} precision={2} placeholder="Qty" /></Form.Item>
-                    <Form.Item {...field} name={[field.name, 'unitPrice']} rules={[{ required: true }]}><InputNumber min={0} precision={2} placeholder="Unit Price" /></Form.Item>
-                    <Button aria-label="Remove item" icon={<DeleteOutlined />} onClick={() => remove(field.name)} />
+                {fields.map(({ key, name, ...restField }) => (
+                  <Space key={key} align="baseline" wrap>
+                    <Form.Item {...restField} name={[name, 'productName']} rules={[{ required: true }]}>
+                      <Input placeholder="Product Name" />
+                    </Form.Item>
+                    <Form.Item {...restField} name={[name, 'quantity']} rules={[{ required: true }]}>
+                      <InputNumber min={0.01} precision={2} placeholder="Qty" />
+                    </Form.Item>
+                    <Form.Item {...restField} name={[name, 'unitPrice']} rules={[{ required: true }]}>
+                      <InputNumber min={0} precision={2} placeholder="Unit Price" />
+                    </Form.Item>
+                    <Button aria-label="Remove item" icon={<DeleteOutlined />} onClick={() => remove(name)} />
                   </Space>
                 ))}
-                <Button onClick={() => add()} icon={<PlusOutlined />}>Add Item</Button>
+                <Button onClick={() => add()} icon={<PlusOutlined />}>
+                  Add Item
+                </Button>
               </Space>
             )}
           </Form.List>
         </Form>
       </Drawer>
+
+      <PurchaseOrderDetailModal
+        isOpen={Boolean(selectedOrderId)}
+        orderId={selectedOrderId}
+        onClose={() => setSelectedOrderId(null)}
+        onGenerateReceipt={handleGenerateReceipt}
+      />
+
+      <ReceiptDrawer
+        isOpen={isReceiptDrawerOpen}
+        preselectedPurchaseOrderId={receiptOrderId}
+        onClose={handleReceiptDrawerClose}
+      />
     </>
   );
 }

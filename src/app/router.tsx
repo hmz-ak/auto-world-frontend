@@ -7,6 +7,7 @@ import ProtectedRoute from './ProtectedRoute';
 
 const LoginPage = lazy(() => import('../features/auth/pages/LoginPage'));
 const DashboardPage = lazy(() => import('../features/dashboard/pages/DashboardPage'));
+const ClientsPage = lazy(() => import('../features/clients/pages/ClientsPage'));
 const InventoryPage = lazy(() => import('../features/inventory/pages/InventoryPage'));
 const WorkersPage = lazy(() => import('../features/workers/pages/WorkersPage'));
 const PurchaseOrdersPage = lazy(() => import('../features/purchase-orders/pages/PurchaseOrdersPage'));
@@ -33,6 +34,7 @@ export default function AppRouter() {
           <Route element={<ProtectedRoute />}>
             <Route element={<AppLayout />}>
               <Route index element={<DashboardPage />} />
+              <Route path="clients" element={<ClientsPage />} />
               <Route path="inventory" element={<InventoryPage />} />
               <Route path="workers" element={<WorkersPage />} />
               <Route path="purchase-orders" element={<PurchaseOrdersPage />} />

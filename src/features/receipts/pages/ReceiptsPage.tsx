@@ -1,84 +1,162 @@
-import { DeleteOutlined, PlusOutlined, PrinterOutlined } from '@ant-design/icons';
-import { App, Button, Drawer, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Table, Typography } from 'antd';
-import { ColumnsType } from 'antd/es/table';
-import { useMemo, useState } from 'react';
+import { DeleteOutlined, EditOutlined, PlusOutlined, PrinterOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { App, Button, Form, Input, InputNumber, Modal, Popconfirm, Space, Table, Typography } from 'antd';
+import type { ColumnsType } from 'antd/es/table';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import PageHeader from '../../../shared/components/PageHeader';
-import { Receipt } from '../../../shared/types/domain';
+import type { ReceiptListItem } from '../../../shared/types/domain';
 import { formatCurrency } from '../../../shared/utils/formatters';
-import { listClients } from '../../clients/services/clientsService';
-import { createReceipt, deleteReceipt, getReceiptPrint, listReceipts } from '../services/receiptsService';
+import ReceiptDrawer from '../components/ReceiptDrawer';
+import { deleteReceipt, getReceipt, getReceiptPrint, listReceipts, updateReceipt } from '../services/receiptsService';
+
+interface ReceiptEditValues {
+  issueDate: string;
+  taxAmount: number;
+  notes?: string;
+}
 
 export default function ReceiptsPage() {
-  const [form] = Form.useForm();
+  const [editForm] = Form.useForm<ReceiptEditValues>();
   const { message } = App.useApp();
   const queryClient = useQueryClient();
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [editingReceiptId, setEditingReceiptId] = useState<number | null>(null);
   const [printData, setPrintData] = useState<Record<string, unknown> | null>(null);
+
   const receiptsQuery = useQuery({ queryKey: ['receipts'], queryFn: () => listReceipts() });
-  const clientsQuery = useQuery({ queryKey: ['clients'], queryFn: () => listClients({ isActive: true, limit: 100 }) });
-  const createMutation = useMutation({
-    mutationFn: createReceipt,
+  const receiptDetailQuery = useQuery({
+    queryKey: ['receipt-detail', editingReceiptId],
+    queryFn: () => getReceipt(editingReceiptId as number),
+    enabled: Boolean(editingReceiptId)
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: (values: ReceiptEditValues) =>
+      updateReceipt(editingReceiptId as number, {
+        issueDate: values.issueDate,
+        taxAmount: values.taxAmount,
+        notes: values.notes
+      }),
     onSuccess: async () => {
-      message.success('Receipt created');
-      setIsDrawerOpen(false);
-      form.resetFields();
+      message.success('Receipt updated');
+      setEditingReceiptId(null);
+      editForm.resetFields();
       await queryClient.invalidateQueries({ queryKey: ['receipts'] });
     }
   });
-  const columns = useMemo<ColumnsType<Receipt>>(
+
+  useEffect(() => {
+    if (!receiptDetailQuery.data) {
+      return;
+    }
+
+    editForm.setFieldsValue({
+      issueDate: receiptDetailQuery.data.issueDate,
+      taxAmount: Number(receiptDetailQuery.data.taxAmount ?? 0),
+      notes: receiptDetailQuery.data.notes ?? undefined
+    });
+  }, [editForm, receiptDetailQuery.data]);
+
+  const handleEdit = useCallback((record: ReceiptListItem) => {
+    setEditingReceiptId(record.id);
+  }, []);
+
+  const handleEditCancel = useCallback(() => {
+    setEditingReceiptId(null);
+    editForm.resetFields();
+  }, [editForm]);
+
+  const handleReceiptCreated = useCallback(async () => {
+    await queryClient.invalidateQueries({ queryKey: ['receipts'] });
+  }, [queryClient]);
+
+  const columns = useMemo<ColumnsType<ReceiptListItem>>(
     () => [
       { title: 'Receipt #', dataIndex: 'receiptNumber' },
-      { title: 'Client', render: (_, record) => record.client?.name },
+      { title: 'Client', dataIndex: 'clientName' },
       { title: 'Issue Date', dataIndex: 'issueDate' },
       { title: 'Total', render: (_, record) => formatCurrency(record.totalAmount) },
-      { title: 'Linked PO', render: (_, record) => record.purchaseOrder?.orderNumber ?? '-' },
+      { title: 'Linked PO', render: (_, record) => record.purchaseOrderNumber ?? '-' },
       {
         title: 'Actions',
         render: (_, record) => (
           <Space>
-            <Button aria-label="Print receipt" icon={<PrinterOutlined />} onClick={() => getReceiptPrint(record.id).then(setPrintData)} />
-            <Popconfirm title="Delete receipt?" onConfirm={() => deleteReceipt(record.id).then(() => queryClient.invalidateQueries({ queryKey: ['receipts'] }))}>
+            <Button aria-label="Edit receipt" icon={<EditOutlined />} onClick={() => handleEdit(record)} />
+            <Button
+              aria-label="Print receipt"
+              icon={<PrinterOutlined />}
+              onClick={() => getReceiptPrint(record.id).then(setPrintData)}
+            />
+            <Popconfirm
+              title="Delete receipt?"
+              onConfirm={() => deleteReceipt(record.id).then(() => queryClient.invalidateQueries({ queryKey: ['receipts'] }))}
+            >
               <Button aria-label="Delete receipt" danger icon={<DeleteOutlined />} />
             </Popconfirm>
           </Space>
         )
       }
     ],
-    [queryClient]
+    [handleEdit, queryClient]
   );
+
+  const printedClient = printData?.client as { name?: string } | undefined;
 
   return (
     <>
-      <PageHeader title="Receipts" actions={<Button type="primary" icon={<PlusOutlined />} onClick={() => setIsDrawerOpen(true)}>New Receipt</Button>} />
+      <PageHeader
+        title="Receipts"
+        actions={
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => setIsDrawerOpen(true)}>
+            New Receipt
+          </Button>
+        }
+      />
+
       <Table rowKey="id" columns={columns} dataSource={receiptsQuery.data?.data ?? []} loading={receiptsQuery.isLoading} />
-      <Drawer title="New Receipt" open={isDrawerOpen} onClose={() => setIsDrawerOpen(false)} width={760} extra={<Button type="primary" onClick={() => form.submit()}>Create Receipt</Button>}>
-        <Form form={form} layout="vertical" initialValues={{ taxAmount: 0, lineItems: [{}] }} onFinish={(values) => createMutation.mutate(values)}>
-          <Form.Item name="clientId" label="Client" rules={[{ required: true }]}><Select options={(clientsQuery.data?.data ?? []).map((client) => ({ value: client.id, label: client.name }))} /></Form.Item>
-          <Form.Item name="issueDate" label="Issue Date" rules={[{ required: true }]}><Input type="date" /></Form.Item>
-          <Form.Item name="taxAmount" label="Tax"><InputNumber min={0} precision={2} style={{ width: '100%' }} /></Form.Item>
-          <Form.Item name="notes" label="Notes"><Input.TextArea rows={2} /></Form.Item>
-          <Form.List name="lineItems">
-            {(fields, { add, remove }) => (
-              <Space direction="vertical" style={{ width: '100%' }}>
-                {fields.map((field) => (
-                  <Space key={field.key} align="baseline">
-                    <Form.Item {...field} name={[field.name, 'description']} rules={[{ required: true }]}><Input placeholder="Description" /></Form.Item>
-                    <Form.Item {...field} name={[field.name, 'quantity']} rules={[{ required: true }]}><InputNumber min={0.01} precision={2} placeholder="Qty" /></Form.Item>
-                    <Form.Item {...field} name={[field.name, 'unitPrice']} rules={[{ required: true }]}><InputNumber min={0} precision={2} placeholder="Unit Price" /></Form.Item>
-                    <Button aria-label="Remove receipt item" icon={<DeleteOutlined />} onClick={() => remove(field.name)} />
-                  </Space>
-                ))}
-                <Button onClick={() => add()} icon={<PlusOutlined />}>Add Item</Button>
-              </Space>
-            )}
-          </Form.List>
+
+      <ReceiptDrawer
+        isOpen={isDrawerOpen}
+        onClose={() => setIsDrawerOpen(false)}
+        onCreated={handleReceiptCreated}
+      />
+
+      <Modal
+        title="Edit Receipt"
+        open={Boolean(editingReceiptId)}
+        onCancel={handleEditCancel}
+        onOk={() => editForm.submit()}
+        confirmLoading={updateMutation.isPending || receiptDetailQuery.isLoading}
+        okText="Save"
+      >
+        <Form form={editForm} layout="vertical" onFinish={(values) => updateMutation.mutate(values)}>
+          <Form.Item name="issueDate" label="Issue Date" rules={[{ required: true }]}>
+            <Input type="date" />
+          </Form.Item>
+          <Form.Item name="taxAmount" label="Tax Amount" rules={[{ required: true }]}>
+            <InputNumber min={0} precision={2} style={{ width: '100%' }} />
+          </Form.Item>
+          <Form.Item name="notes" label="Notes">
+            <Input.TextArea rows={3} />
+          </Form.Item>
         </Form>
-      </Drawer>
-      <Modal className="print-modal" title="Receipt Print View" open={Boolean(printData)} onCancel={() => setPrintData(null)} footer={<Button className="no-print" onClick={() => window.print()}>Print</Button>}>
-        <Typography.Title level={3}>Auto World - Kamani Manufacturer, Lahore, Pakistan</Typography.Title>
+      </Modal>
+
+      <Modal
+        className="print-modal"
+        title="Receipt Print View"
+        open={Boolean(printData)}
+        onCancel={() => setPrintData(null)}
+        footer={
+          <Button className="no-print" onClick={() => window.print()}>
+            Print
+          </Button>
+        }
+      >
+        <Typography.Title level={3}>Auto World</Typography.Title>
+        <Typography.Paragraph>Lahore, Pakistan</Typography.Paragraph>
         <Typography.Paragraph>Receipt #: {String(printData?.receiptNumber ?? '')}</Typography.Paragraph>
-        <Typography.Paragraph>Client: {String(printData?.clientName ?? '')}</Typography.Paragraph>
+        <Typography.Paragraph>Client: {printedClient?.name ?? '-'}</Typography.Paragraph>
         <Typography.Paragraph>Total: {formatCurrency(printData?.totalAmount as number)}</Typography.Paragraph>
       </Modal>
     </>
