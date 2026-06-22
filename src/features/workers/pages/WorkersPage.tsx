@@ -1,8 +1,9 @@
 import { EyeOutlined, PlusOutlined } from '@ant-design/icons';
-import { App, Button, Card, Drawer, Form, Input, InputNumber, Modal, Popconfirm, Space, Table, Tabs, Typography } from 'antd';
+import { App, Button, Card, Drawer, Form, Input, InputNumber, Modal, Popconfirm, Space, Table, Tabs, Tooltip, Typography } from 'antd';
 import { ColumnsType } from 'antd/es/table';
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { format, isSaturday, nextSaturday } from 'date-fns';
 import PageHeader from '../../../shared/components/PageHeader';
 import { Worker } from '../../../shared/types/domain';
 import { formatCurrency } from '../../../shared/utils/formatters';
@@ -42,6 +43,8 @@ export default function WorkersPage() {
   const [viewingWorker, setViewingWorker] = useState<Worker | null>(null);
   const [isWorkerModalOpen, setIsWorkerModalOpen] = useState(false);
   const [isAdvanceModalOpen, setIsAdvanceModalOpen] = useState(false);
+  const isTodaySaturday = new Date().getDay() === 6;
+  const paymentDate = isSaturday(new Date()) ? new Date() : nextSaturday(new Date());
   const workersQuery = useQuery({ queryKey: ['workers'], queryFn: () => listWorkers() });
   const previewQuery = useQuery({ queryKey: ['salary-preview'], queryFn: getSalaryPreview });
   const advancesQuery = useQuery({
@@ -82,7 +85,7 @@ export default function WorkersPage() {
     onSuccess: (result) => {
       notification.success({
         message: 'Salary payment processed',
-        description: `${result.processed} workers paid. Total ${formatCurrency(result.totalPaid)}. Advance deducted ${formatCurrency(result.totalAdvanceDeducted)}.`
+        description: `${result.processed} workers paid. Total ${formatCurrency(result.totalNetPaid)}. Advance deducted ${formatCurrency(result.totalAdvanceDeducted)}.`
       });
       queryClient.invalidateQueries({ queryKey: ['workers'] });
     }
@@ -160,19 +163,22 @@ export default function WorkersPage() {
             children: (
               <Card title="Process Weekly Salary Payment">
                 <Table
-                  rowKey={(record) => record.worker.id}
-                  dataSource={previewQuery.data ?? []}
+                  rowKey="workerId"
+                  dataSource={previewQuery.data?.workers ?? []}
                   columns={[
-                    { title: 'Worker Name', render: (_, record) => record.worker.name },
-                    { title: 'Weekly Salary', render: (_, record) => formatCurrency(record.worker.weeklySalary) },
-                    { title: 'Pending Advance', render: (_, record) => formatCurrency(record.worker.pendingAdvance) },
+                    { title: 'Worker Name', dataIndex: 'workerName' },
+                    { title: 'Weekly Salary', render: (_, record) => formatCurrency(record.weeklySalary) },
+                    { title: 'Pending Advance', render: (_, record) => formatCurrency(record.pendingAdvance) },
                     { title: 'Net Payment', render: (_, record) => formatCurrency(record.netPayment) }
                   ]}
                   pagination={false}
                 />
                 <Space direction="vertical" size="middle">
-                  <Button type="primary" onClick={handleProcessAll}>Process All Payments</Button>
-                  <Typography.Text type="secondary">Payments can only be processed on Saturdays. Pending advances are deducted automatically.</Typography.Text>
+                  <Tooltip title={isTodaySaturday ? 'Click to process all worker salaries for this week' : 'Salary payments can only be processed on Saturdays'}>
+                    <Button type="primary" disabled={!isTodaySaturday} onClick={handleProcessAll}>Process All Payments</Button>
+                  </Tooltip>
+                  <Typography.Text type="secondary">Next payment date: Saturday, {format(paymentDate, 'dd MMM yyyy')}</Typography.Text>
+                  <Typography.Text type="secondary">Pending advances are deducted automatically.</Typography.Text>
                 </Space>
               </Card>
             )

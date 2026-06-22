@@ -3,8 +3,29 @@ import { requestData, requestPage } from '../../../shared/services/apiClient';
 import { Worker } from '../../../shared/types/domain';
 
 export interface SalaryPreview {
-  worker: Worker;
+  workerId: number;
+  workerName: string;
+  weeklySalary: number;
+  pendingAdvance: number;
   netPayment: number;
+}
+
+export interface SalaryPreviewResponse {
+  paymentDate: string;
+  weekNumber: number;
+  isTodaySaturday: boolean;
+  workers: SalaryPreview[];
+  totalGross: number;
+  totalAdvanceToDeduct: number;
+  totalNet: number;
+}
+
+export interface SalaryProcessResult {
+  processed: number;
+  totalGrossPaid: number;
+  totalAdvanceDeducted: number;
+  totalNetPaid: number;
+  paymentDate: string;
 }
 
 export function listWorkers(params: Record<string, unknown> = {}) {
@@ -40,11 +61,11 @@ export function listSalaryHistory(id: number) {
 }
 
 export function getSalaryPreview() {
-  return requestData<SalaryPreview[]>({ url: API.WORKERS.SALARY_PREVIEW, method: 'GET' });
+  return requestData<SalaryPreviewResponse>({ url: API.WORKERS.SALARY_PREVIEW, method: 'GET' });
 }
 
 export function processAllSalaries(force = false) {
-  return requestData<{ processed: number; totalPaid: number; totalAdvanceDeducted: number }>({
+  return requestData<SalaryProcessResult>({
     url: API.WORKERS.PROCESS_ALL,
     method: 'POST',
     data: { force }

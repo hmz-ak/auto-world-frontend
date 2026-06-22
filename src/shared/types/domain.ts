@@ -119,7 +119,11 @@ export interface AuditLog {
 
 export interface RevenueEntry {
   id: number;
+  clientId?: number | null;
+  clientName?: string | null;
   client?: Client | null;
+  receiptId?: number | null;
+  receiptNumber?: string | null;
   receipt?: Receipt | null;
   amount: number;
   description: string;
@@ -151,4 +155,19 @@ export interface MonthlySeriesPoint {
   revenue: number;
   expenses: number;
   netProfit?: number;
+}
+
+export interface ExpenseCategoryTotal {
+  category: string;
+  total: number;
+}
+
+export interface ProfitReport {
+  dateRange: { from: string | null; to: string | null };
+  totalRevenue: number;
+  totalRawMaterialCost: number;
+  grossProfit: number;
+  totalOperatingExpenses: number;
+  netProfit: number;
+  expenseBreakdown: ExpenseCategoryTotal[];
 }

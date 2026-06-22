@@ -1,6 +1,6 @@
 import { API } from '../../../config/api';
 import { requestData } from '../../../shared/services/apiClient';
-import { DashboardSummary, MonthlySeriesPoint } from '../../../shared/types/domain';
+import { DashboardSummary, MonthlySeriesPoint, ProfitReport } from '../../../shared/types/domain';
 
 export function getDashboardSummary() {
   return requestData<DashboardSummary>({ url: API.REPORTS.DASHBOARD_SUMMARY, method: 'GET' });
@@ -11,5 +11,5 @@ export function getMonthlySeries(params: Record<string, unknown> = {}) {
 }
 
 export function getProfitReport(params: Record<string, unknown> = {}) {
-  return requestData<Record<string, unknown>>({ url: API.REPORTS.PROFIT, method: 'GET', params });
+  return requestData<ProfitReport>({ url: API.REPORTS.PROFIT, method: 'GET', params });
 }
