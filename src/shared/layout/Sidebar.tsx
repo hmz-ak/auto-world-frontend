@@ -11,9 +11,11 @@ import {
   UserOutlined,
   WalletOutlined
 } from '@ant-design/icons';
-import { Button, Layout, Menu, type MenuProps } from 'antd';
+import { App, Button, Layout, Menu, type MenuProps } from 'antd';
+import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
+import { notifyApiError } from '../utils/apiErrors';
 
 const { Sider } = Layout;
 
@@ -33,11 +35,20 @@ const items: MenuProps['items'] = [
 export default function Sidebar() {
   const location = useLocation();
   const navigate = useNavigate();
+  const { notification } = App.useApp();
   const { signOut } = useAuth();
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   const handleLogout = async () => {
-    await signOut();
-    navigate('/login');
+    setIsLoggingOut(true);
+    try {
+      await signOut();
+      navigate('/login');
+    } catch (error) {
+      notifyApiError(notification, error);
+    } finally {
+      setIsLoggingOut(false);
+    }
   };
 
   return (
@@ -51,7 +62,7 @@ export default function Sidebar() {
         onClick={({ key }) => navigate(key)}
       />
       <div className="sidebar-footer">
-        <Button block icon={<LogoutOutlined />} onClick={handleLogout} aria-label="Logout">
+        <Button block icon={<LogoutOutlined />} loading={isLoggingOut} onClick={handleLogout} aria-label="Logout">
           Logout
         </Button>
       </div>

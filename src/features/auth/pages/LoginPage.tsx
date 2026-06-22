@@ -1,7 +1,9 @@
 import { LockOutlined, UserOutlined } from '@ant-design/icons';
 import { App, Button, Card, Form, Input, Typography } from 'antd';
+import { useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../../shared/contexts/AuthContext';
+import { notifyApiError } from '../../../shared/utils/apiErrors';
 
 interface LoginFormValues {
   username: string;
@@ -11,21 +13,20 @@ interface LoginFormValues {
 export default function LoginPage() {
   const [form] = Form.useForm<LoginFormValues>();
   const navigate = useNavigate();
-  const { message } = App.useApp();
+  const { notification } = App.useApp();
   const { isAuthenticated, isRestoring, signIn } = useAuth();
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleFinish = async (values: LoginFormValues) => {
+    setIsSubmitting(true);
     try {
       await signIn(values);
       navigate('/');
-    } catch {
-      message.error('Invalid credentials');
+    } catch (error) {
+      notifyApiError(notification, error);
+    } finally {
+      setIsSubmitting(false);
     }
-  };
-
-  const handleSubmitClick = async () => {
-    const values = await form.validateFields();
-    await handleFinish(values);
   };
 
   if (!isRestoring && isAuthenticated) {
@@ -44,7 +45,7 @@ export default function LoginPage() {
           <Form.Item name="password" label="Password" rules={[{ required: true }]}>
             <Input.Password prefix={<LockOutlined />} autoComplete="current-password" />
           </Form.Item>
-          <Button type="primary" htmlType="submit" block onClick={handleSubmitClick}>
+          <Button type="primary" htmlType="submit" block loading={isSubmitting}>
             Sign In
           </Button>
         </Form>

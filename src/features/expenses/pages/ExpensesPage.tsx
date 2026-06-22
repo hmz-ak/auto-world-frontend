@@ -6,10 +6,13 @@ import { endOfMonth, startOfMonth } from 'date-fns';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useMemo, useState } from 'react';
 import PageHeader from '../../../shared/components/PageHeader';
-import StatusTag from '../../../shared/components/StatusTag';
 import { EXPENSE_CATEGORIES } from '../../../shared/constants/appConstants';
+import { EXPENSE_CATEGORY_COLORS } from '../../../shared/constants/expense-colors';
+import { useQueryErrorNotifications } from '../../../shared/hooks/useQueryErrorNotifications';
 import type { Expense } from '../../../shared/types/domain';
+import { notifyApiError } from '../../../shared/utils/apiErrors';
 import { formatCurrency } from '../../../shared/utils/formatters';
+import { tableLocale } from '../../../shared/utils/tableLocale';
 import { createExpense, deleteExpense, getExpensesSummary, listExpenses, updateExpense } from '../services/expensesService';
 
 const { RangePicker } = DatePicker;
@@ -44,7 +47,7 @@ function toExpensePayload(values: ExpenseFormValues): Record<string, unknown> {
 
 export default function ExpensesPage() {
   const [form] = Form.useForm<ExpenseFormValues>();
-  const { message } = App.useApp();
+  const { message, notification } = App.useApp();
   const queryClient = useQueryClient();
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -61,18 +64,29 @@ export default function ExpensesPage() {
     queryKey: ['expenses-summary', expenseParams],
     queryFn: () => getExpensesSummary(expenseParams)
   });
+  useQueryErrorNotifications(notification, [expensesQuery, summaryQuery]);
 
   const saveMutation = useMutation({
     mutationFn: (values: ExpenseFormValues) =>
       editingExpense ? updateExpense(editingExpense.id, toExpensePayload(values)) : createExpense(toExpensePayload(values)),
     onSuccess: async () => {
-      message.success('Expense saved');
+      message.success('Expense saved.');
       setIsModalOpen(false);
       setEditingExpense(null);
       form.resetFields();
       await queryClient.invalidateQueries({ queryKey: ['expenses'] });
       await queryClient.invalidateQueries({ queryKey: ['expenses-summary'] });
-    }
+    },
+    onError: (error) => notifyApiError(notification, error)
+  });
+  const deleteMutation = useMutation({
+    mutationFn: deleteExpense,
+    onSuccess: async () => {
+      message.success('Expense deleted.');
+      await queryClient.invalidateQueries({ queryKey: ['expenses'] });
+      await queryClient.invalidateQueries({ queryKey: ['expenses-summary'] });
+    },
+    onError: (error) => notifyApiError(notification, error)
   });
 
   const handleRangeChange = (range: null | [Dayjs | null, Dayjs | null]) => {
@@ -104,7 +118,7 @@ export default function ExpensesPage() {
   const columns = useMemo<ColumnsType<Expense>>(
     () => [
       { title: 'Date', dataIndex: 'expenseDate' },
-      { title: 'Category', render: (_, record) => <StatusTag value={record.category} /> },
+      { title: 'Category', render: (_, record) => <Tag color={EXPENSE_CATEGORY_COLORS[record.category] ?? 'default'}>{record.category}</Tag> },
       { title: 'Description', dataIndex: 'description' },
       { title: 'Amount', render: (_, record) => formatCurrency(record.amount) },
       { title: 'Notes', dataIndex: 'notes' },
@@ -113,14 +127,20 @@ export default function ExpensesPage() {
         render: (_, record) => (
           <Space>
             <Button aria-label="Edit expense" icon={<EditOutlined />} onClick={() => handleEdit(record)} />
-            <Popconfirm title="Delete expense?" onConfirm={() => deleteExpense(record.id).then(() => queryClient.invalidateQueries({ queryKey: ['expenses'] }))}>
-              <Button aria-label="Delete expense" danger icon={<DeleteOutlined />} />
+            <Popconfirm
+              title="Delete this expense entry?"
+              onConfirm={() => deleteMutation.mutate(record.id)}
+              okText="Yes, delete"
+              cancelText="Cancel"
+              okButtonProps={{ danger: true }}
+            >
+              <Button aria-label="Delete expense" danger icon={<DeleteOutlined />} loading={deleteMutation.isPending} />
             </Popconfirm>
           </Space>
         )
       }
     ],
-    [queryClient]
+    [deleteMutation]
   );
 
   return (
@@ -135,13 +155,13 @@ export default function ExpensesPage() {
           <Typography.Title level={4} style={{ margin: 0 }}>Total Expenses: {formatCurrency(summaryQuery.data?.totalExpenses)}</Typography.Title>
           <Space wrap>
             {(summaryQuery.data?.byCategory ?? []).map((row) => (
-              <Tag key={row.category}>{row.category}: {formatCurrency(row.total)}</Tag>
+              <Tag key={row.category} color={EXPENSE_CATEGORY_COLORS[row.category] ?? 'default'}>{row.category}: {formatCurrency(row.total)}</Tag>
             ))}
           </Space>
         </Space>
       </Card>
-      <Table rowKey="id" columns={columns} dataSource={expensesQuery.data?.data ?? []} loading={expensesQuery.isLoading} />
-      <Modal title={editingExpense ? 'Edit Expense' : 'Add Expense'} open={isModalOpen} onCancel={() => setIsModalOpen(false)} onOk={() => form.submit()}>
+      <Table rowKey="id" columns={columns} dataSource={expensesQuery.data?.data ?? []} loading={expensesQuery.isLoading} locale={tableLocale('No expenses found for the selected date range.')} />
+      <Modal title={editingExpense ? 'Edit Expense' : 'Add Expense'} open={isModalOpen} onCancel={() => setIsModalOpen(false)} onOk={() => form.submit()} confirmLoading={saveMutation.isPending}>
         <Form form={form} layout="vertical" onFinish={(values) => saveMutation.mutate(values)}>
           <Form.Item name="expenseDate" label="Expense Date" rules={[{ required: true }]}><DatePicker style={{ width: '100%' }} /></Form.Item>
           <Form.Item name="category" label="Category" rules={[{ required: true }]}><Select options={EXPENSE_CATEGORIES.map((value) => ({ value, label: value }))} /></Form.Item>

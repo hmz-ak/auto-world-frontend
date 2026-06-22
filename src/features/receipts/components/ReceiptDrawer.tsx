@@ -2,7 +2,9 @@ import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Drawer, Form, Input, InputNumber, Select, Space, Typography } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
+import { useQueryErrorNotifications } from '../../../shared/hooks/useQueryErrorNotifications';
 import type { PurchaseOrder, ReceiptItem } from '../../../shared/types/domain';
+import { notifyApiError } from '../../../shared/utils/apiErrors';
 import { formatCurrency } from '../../../shared/utils/formatters';
 import { listClients } from '../../clients/services/clientsService';
 import { getPurchaseOrder, listPurchaseOrders } from '../../purchase-orders/services/purchaseOrdersService';
@@ -59,7 +61,7 @@ export default function ReceiptDrawer({
   onCreated
 }: ReceiptDrawerProps) {
   const [form] = Form.useForm<ReceiptFormValues>();
-  const { message } = App.useApp();
+  const { message, notification } = App.useApp();
   const queryClient = useQueryClient();
   const [loadedOrder, setLoadedOrder] = useState<LoadedOrderState | null>(null);
   const [isLoadingOrder, setIsLoadingOrder] = useState(false);
@@ -72,6 +74,7 @@ export default function ReceiptDrawer({
     queryKey: ['purchase-orders', 'receipt-options'],
     queryFn: () => listPurchaseOrders({ limit: 100 })
   });
+  useQueryErrorNotifications(notification, [clientsQuery, purchaseOrdersQuery]);
 
   const createMutation = useMutation({
     mutationFn: (values: ReceiptFormValues) => createReceipt(toCreateReceiptPayload(values)),
@@ -82,7 +85,8 @@ export default function ReceiptDrawer({
       await queryClient.invalidateQueries({ queryKey: ['receipts'] });
       await onCreated?.();
       onClose();
-    }
+    },
+    onError: (error) => notifyApiError(notification, error)
   });
 
   const handlePurchaseOrderChange = useCallback(
@@ -103,13 +107,12 @@ export default function ReceiptDrawer({
         });
         setLoadedOrder({ id: order.id, orderNumber: order.orderNumber });
       } catch (error) {
-        const normalized = error as { message?: string };
-        message.error(normalized.message ?? 'Could not load purchase order');
+        notifyApiError(notification, error);
       } finally {
         setIsLoadingOrder(false);
       }
     },
-    [form, message]
+    [form, notification]
   );
 
   const handleClose = useCallback(() => {

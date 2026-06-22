@@ -1,4 +1,5 @@
-import { Button, Card, Col, Descriptions, Input, Row, Space, Statistic, Typography } from 'antd';
+import { ArrowDownOutlined, ArrowUpOutlined } from '@ant-design/icons';
+import { App, Button, Card, Col, Descriptions, Input, Row, Space, Spin, Statistic, Typography } from 'antd';
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -15,6 +16,7 @@ import {
   YAxis
 } from 'recharts';
 import PageHeader from '../../../shared/components/PageHeader';
+import { useQueryErrorNotifications } from '../../../shared/hooks/useQueryErrorNotifications';
 import type { ExpenseCategoryTotal, MonthlySeriesPoint } from '../../../shared/types/domain';
 import { formatCurrency } from '../../../shared/utils/formatters';
 import { getMonthlySeries, getProfitReport } from '../services/reportsService';
@@ -81,11 +83,14 @@ function MonthlyTooltip({
 }
 
 export default function ReportsPage() {
+  const { message, notification } = App.useApp();
   const [filters, setFilters] = useState<{ startDate?: string; endDate?: string } | null>(null);
   const [draftStartDate, setDraftStartDate] = useState<string | undefined>();
   const [draftEndDate, setDraftEndDate] = useState<string | undefined>();
   const reportQuery = useQuery({ queryKey: ['profit-report', filters], queryFn: () => getProfitReport(filters ?? {}), enabled: Boolean(filters) });
   const seriesQuery = useQuery({ queryKey: ['monthly-series', filters], queryFn: () => getMonthlySeries(filters ?? {}), enabled: Boolean(filters) });
+  useQueryErrorNotifications(notification, [reportQuery, seriesQuery]);
+
   const report = reportQuery.data;
   const expenseBreakdown = report?.expenseBreakdown ?? [];
   const totalExpenseBreakdown = useMemo(
@@ -93,6 +98,16 @@ export default function ReportsPage() {
     [expenseBreakdown]
   );
   const isNetProfitPositive = Number(report?.netProfit ?? 0) >= 0;
+  const isGenerating = Boolean(filters) && (reportQuery.isFetching || seriesQuery.isFetching);
+
+  function handleGenerateReport() {
+    if (!draftStartDate || !draftEndDate) {
+      message.warning('Please select a date range.');
+      return;
+    }
+
+    setFilters({ startDate: draftStartDate, endDate: draftEndDate });
+  }
 
   return (
     <>
@@ -100,10 +115,18 @@ export default function ReportsPage() {
       <Space className="filter-row">
         <Input type="date" onChange={(event) => setDraftStartDate(event.target.value || undefined)} />
         <Input type="date" onChange={(event) => setDraftEndDate(event.target.value || undefined)} />
-        <Button type="primary" onClick={() => setFilters({ startDate: draftStartDate, endDate: draftEndDate })}>Generate Report</Button>
+        <Button type="primary" loading={isGenerating} onClick={handleGenerateReport}>Generate Report</Button>
       </Space>
 
-      {report && (
+      {isGenerating && (
+        <Card>
+          <Space align="center" className="report-loading-content">
+            <Spin size="large" />
+          </Space>
+        </Card>
+      )}
+
+      {report && !isGenerating && (
         <Space direction="vertical" size="large" style={{ width: '100%' }}>
           <Card>
             <Row gutter={[16, 16]}>
@@ -127,6 +150,7 @@ export default function ReportsPage() {
                 <Statistic
                   title="Net Profit"
                   value={report.netProfit}
+                  prefix={isNetProfitPositive ? <ArrowUpOutlined /> : <ArrowDownOutlined />}
                   formatter={(value) => formatCurrency(value as number)}
                   valueStyle={{ color: isNetProfitPositive ? '#3f8600' : '#cf1322' }}
                 />

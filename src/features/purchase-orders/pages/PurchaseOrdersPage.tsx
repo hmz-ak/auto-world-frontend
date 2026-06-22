@@ -6,8 +6,11 @@ import { useCallback, useMemo, useState } from 'react';
 import PageHeader from '../../../shared/components/PageHeader';
 import StatusTag from '../../../shared/components/StatusTag';
 import { ORDER_STATUSES } from '../../../shared/constants/appConstants';
+import { useQueryErrorNotifications } from '../../../shared/hooks/useQueryErrorNotifications';
 import type { PurchaseOrderListItem } from '../../../shared/types/domain';
+import { notifyApiError } from '../../../shared/utils/apiErrors';
 import { formatCurrency } from '../../../shared/utils/formatters';
+import { tableLocale } from '../../../shared/utils/tableLocale';
 import { listClients } from '../../clients/services/clientsService';
 import { ReceiptDrawer } from '../../receipts';
 import PurchaseOrderDetailModal from '../components/PurchaseOrderDetailModal';
@@ -15,7 +18,7 @@ import { cancelPurchaseOrder, createPurchaseOrder, listPurchaseOrders } from '..
 
 export default function PurchaseOrdersPage() {
   const [form] = Form.useForm();
-  const { message } = App.useApp();
+  const { message, notification } = App.useApp();
   const queryClient = useQueryClient();
   const [clientId, setClientId] = useState<number | undefined>();
   const [status, setStatus] = useState<string | undefined>();
@@ -32,6 +35,7 @@ export default function PurchaseOrdersPage() {
     queryKey: ['clients'],
     queryFn: () => listClients({ isActive: true, limit: 100 })
   });
+  useQueryErrorNotifications(notification, [ordersQuery, clientsQuery]);
 
   const createMutation = useMutation({
     mutationFn: createPurchaseOrder,
@@ -40,7 +44,8 @@ export default function PurchaseOrdersPage() {
       setIsDrawerOpen(false);
       form.resetFields();
       await queryClient.invalidateQueries({ queryKey: ['purchase-orders'] });
-    }
+    },
+    onError: (error) => notifyApiError(notification, error)
   });
 
   const cancelMutation = useMutation({
@@ -48,7 +53,8 @@ export default function PurchaseOrdersPage() {
     onSuccess: async () => {
       message.success('Order cancelled');
       await queryClient.invalidateQueries({ queryKey: ['purchase-orders'] });
-    }
+    },
+    onError: (error) => notifyApiError(notification, error)
   });
 
   const handleGenerateReceipt = useCallback((orderId: number) => {
@@ -76,7 +82,13 @@ export default function PurchaseOrdersPage() {
         render: (_, record) => (
           <Space>
             <Button aria-label="View purchase order" icon={<EyeOutlined />} onClick={() => setSelectedOrderId(record.id)} />
-            <Popconfirm title="Cancel order?" onConfirm={() => cancelMutation.mutate(record.id)}>
+            <Popconfirm
+              title={`Cancel order ${record.orderNumber}? This cannot be undone.`}
+              onConfirm={() => cancelMutation.mutate(record.id)}
+              okText="Yes, cancel"
+              cancelText="Cancel"
+              okButtonProps={{ danger: true }}
+            >
               <Button
                 aria-label="Cancel order"
                 danger
@@ -120,7 +132,13 @@ export default function PurchaseOrdersPage() {
         />
       </Space>
 
-      <Table rowKey="id" columns={columns} dataSource={ordersQuery.data?.data ?? []} loading={ordersQuery.isLoading} />
+      <Table
+        rowKey="id"
+        columns={columns}
+        dataSource={ordersQuery.data?.data ?? []}
+        loading={ordersQuery.isLoading}
+        locale={tableLocale('No purchase orders found for the selected filters.')}
+      />
 
       <Drawer
         title="New Order"
@@ -154,11 +172,11 @@ export default function PurchaseOrdersPage() {
                     <Form.Item {...restField} name={[name, 'productName']} rules={[{ required: true }]}>
                       <Input placeholder="Product Name" />
                     </Form.Item>
-                    <Form.Item {...restField} name={[name, 'quantity']} rules={[{ required: true }]}>
+                    <Form.Item {...restField} name={[name, 'quantity']} rules={[{ required: true }, { type: 'number', min: 0.01, message: 'Quantity must be greater than 0' }]}>
                       <InputNumber min={0.01} precision={2} placeholder="Qty" />
                     </Form.Item>
-                    <Form.Item {...restField} name={[name, 'unitPrice']} rules={[{ required: true }]}>
-                      <InputNumber min={0} precision={2} placeholder="Unit Price" />
+                    <Form.Item {...restField} name={[name, 'unitPrice']} rules={[{ required: true }, { type: 'number', min: 0.01, message: 'Unit price must be greater than 0' }]}>
+                      <InputNumber min={0.01} precision={2} placeholder="Unit Price" />
                     </Form.Item>
                     <Button aria-label="Remove item" icon={<DeleteOutlined />} onClick={() => remove(name)} />
                   </Space>

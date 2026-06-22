@@ -4,8 +4,11 @@ import type { ColumnsType } from 'antd/es/table';
 import { useEffect, useMemo, useState } from 'react';
 import StatusTag from '../../../shared/components/StatusTag';
 import { ORDER_STATUSES } from '../../../shared/constants/appConstants';
+import { useQueryErrorNotifications } from '../../../shared/hooks/useQueryErrorNotifications';
 import type { Client, PurchaseOrderItem } from '../../../shared/types/domain';
+import { notifyApiError } from '../../../shared/utils/apiErrors';
 import { formatCurrency, formatDate } from '../../../shared/utils/formatters';
+import { tableLocale } from '../../../shared/utils/tableLocale';
 import { getPurchaseOrder, updatePurchaseOrderStatus } from '../services/purchaseOrdersService';
 
 interface PurchaseOrderDetailModalProps {
@@ -38,7 +41,7 @@ export default function PurchaseOrderDetailModal({
   onClose,
   onGenerateReceipt
 }: PurchaseOrderDetailModalProps) {
-  const { message } = App.useApp();
+  const { message, notification } = App.useApp();
   const queryClient = useQueryClient();
   const [draftStatus, setDraftStatus] = useState<string>();
   const [isClientModalOpen, setIsClientModalOpen] = useState(false);
@@ -50,14 +53,16 @@ export default function PurchaseOrderDetailModal({
   });
   const order = orderQuery.data;
   const isStatusLocked = Boolean(order?.status && TERMINAL_STATUSES.has(order.status));
+  useQueryErrorNotifications(notification, [orderQuery]);
 
   const statusMutation = useMutation({
     mutationFn: (status: string) => updatePurchaseOrderStatus(orderId as number, status),
-    onSuccess: async () => {
-      message.success('Order status updated');
+    onSuccess: async (_order, status) => {
+      message.success(`Order status updated to ${status}.`);
       await queryClient.invalidateQueries({ queryKey: ['purchase-orders'] });
       await queryClient.invalidateQueries({ queryKey: ['purchase-order-detail', orderId] });
-    }
+    },
+    onError: (error) => notifyApiError(notification, error)
   });
 
   useEffect(() => {
@@ -113,6 +118,7 @@ export default function PurchaseOrderDetailModal({
               pagination={false}
               columns={columns}
               dataSource={order.items ?? []}
+              locale={tableLocale('No line items found.')}
               summary={() => (
                 <Table.Summary.Row>
                   <Table.Summary.Cell index={0} colSpan={4} align="right">

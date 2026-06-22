@@ -18,7 +18,10 @@ import type { ColumnsType, TablePaginationConfig } from 'antd/es/table';
 import { useCallback, useMemo, useState } from 'react';
 import PageHeader from '../../../shared/components/PageHeader';
 import { DEFAULT_PAGE_SIZE } from '../../../shared/constants/appConstants';
+import { useQueryErrorNotifications } from '../../../shared/hooks/useQueryErrorNotifications';
 import type { Client } from '../../../shared/types/domain';
+import { notifyApiError } from '../../../shared/utils/apiErrors';
+import { tableLocale } from '../../../shared/utils/tableLocale';
 import { createClient, listClients, setClientActive, updateClient } from '../services/clientsService';
 
 interface ClientFormValues {
@@ -42,7 +45,7 @@ function formatAddress(value: string | null | undefined): string {
 
 export default function ClientsPage() {
   const [form] = Form.useForm<ClientFormValues>();
-  const { message } = App.useApp();
+  const { message, notification } = App.useApp();
   const queryClient = useQueryClient();
   const [editingClient, setEditingClient] = useState<Client | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -58,27 +61,31 @@ export default function ClientsPage() {
         ...(isShowingInactive ? {} : { isActive: true })
       })
   });
+  useQueryErrorNotifications(notification, [clientsQuery]);
 
   const saveMutation = useMutation({
     mutationFn: (values: ClientFormValues) =>
       editingClient ? updateClient(editingClient.id, values) : createClient(values),
     onSuccess: async () => {
-      message.success(editingClient ? 'Client updated' : 'Client added');
+      message.success('Client saved.');
       setIsModalOpen(false);
       setEditingClient(null);
       form.resetFields();
       await queryClient.invalidateQueries({ queryKey: ['clients-page'] });
       await queryClient.invalidateQueries({ queryKey: ['clients'] });
-    }
+    },
+    onError: (error) => notifyApiError(notification, error)
   });
 
   const activeMutation = useMutation({
     mutationFn: ({ id, isActive }: { id: number; isActive: boolean }) => setClientActive(id, isActive),
     onSuccess: async (_client, variables) => {
-      message.success(variables.isActive ? 'Client activated' : 'Client deactivated');
+      const client = clientsQuery.data?.data.find((item) => item.id === variables.id);
+      message.success(`${client?.name ?? 'Client'} ${variables.isActive ? 'activated' : 'deactivated'}.`);
       await queryClient.invalidateQueries({ queryKey: ['clients-page'] });
       await queryClient.invalidateQueries({ queryKey: ['clients'] });
-    }
+    },
+    onError: (error) => notifyApiError(notification, error)
   });
 
   const handleAdd = useCallback(() => {
@@ -166,6 +173,8 @@ export default function ClientsPage() {
                   : `Activate ${record.name}?`
               }
               okButtonProps={{ danger: record.isActive }}
+              okText={record.isActive ? 'Yes, deactivate' : 'Yes, activate'}
+              cancelText="Cancel"
               onConfirm={() => activeMutation.mutate({ id: record.id, isActive: !record.isActive })}
             >
               <Tooltip title={record.isActive ? 'Deactivate client' : 'Activate client'}>
@@ -212,6 +221,7 @@ export default function ClientsPage() {
           total: clientsQuery.data?.meta.total ?? 0,
           showSizeChanger: false
         }}
+        locale={tableLocale('No clients found.')}
       />
 
       <Modal

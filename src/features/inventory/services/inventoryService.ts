@@ -7,7 +7,7 @@ export function listInventory(params: Record<string, unknown> = {}) {
 }
 
 export function getInventorySummary() {
-  return requestData<{ totalItems: number; totalValue: number; lowStockCount: number; outOfStockCount: number }>({
+  return requestData<{ totalItems: number; totalInventoryValue: number; lowStockCount: number; outOfStockCount: number }>({
     url: API.INVENTORY.SUMMARY,
     method: 'GET'
   });

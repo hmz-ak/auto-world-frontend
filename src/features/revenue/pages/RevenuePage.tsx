@@ -6,8 +6,11 @@ import { endOfMonth, startOfMonth } from 'date-fns';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useMemo, useState } from 'react';
 import PageHeader from '../../../shared/components/PageHeader';
+import { useQueryErrorNotifications } from '../../../shared/hooks/useQueryErrorNotifications';
 import type { RevenueEntry } from '../../../shared/types/domain';
+import { notifyApiError } from '../../../shared/utils/apiErrors';
 import { formatCurrency } from '../../../shared/utils/formatters';
+import { tableLocale } from '../../../shared/utils/tableLocale';
 import { listClients } from '../../clients/services/clientsService';
 import { createRevenue, deleteRevenue, getRevenueSummary, listRevenue, updateRevenue } from '../services/revenueService';
 
@@ -42,7 +45,7 @@ function toRevenuePayload(values: RevenueFormValues): Record<string, unknown> {
 
 export default function RevenuePage() {
   const [form] = Form.useForm<RevenueFormValues>();
-  const { message } = App.useApp();
+  const { message, notification } = App.useApp();
   const queryClient = useQueryClient();
   const [editingEntry, setEditingEntry] = useState<RevenueEntry | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -61,18 +64,29 @@ export default function RevenuePage() {
     queryKey: ['clients'],
     queryFn: () => listClients({ isActive: true, limit: 100 })
   });
+  useQueryErrorNotifications(notification, [entriesQuery, summaryQuery, clientsQuery]);
 
   const saveMutation = useMutation({
     mutationFn: (values: RevenueFormValues) =>
       editingEntry ? updateRevenue(editingEntry.id, toRevenuePayload(values)) : createRevenue(toRevenuePayload(values)),
     onSuccess: async () => {
-      message.success('Revenue saved');
+      message.success('Revenue entry saved.');
       setIsModalOpen(false);
       setEditingEntry(null);
       form.resetFields();
       await queryClient.invalidateQueries({ queryKey: ['revenue'] });
       await queryClient.invalidateQueries({ queryKey: ['revenue-summary'] });
-    }
+    },
+    onError: (error) => notifyApiError(notification, error)
+  });
+  const deleteMutation = useMutation({
+    mutationFn: deleteRevenue,
+    onSuccess: async () => {
+      message.success('Revenue entry deleted.');
+      await queryClient.invalidateQueries({ queryKey: ['revenue'] });
+      await queryClient.invalidateQueries({ queryKey: ['revenue-summary'] });
+    },
+    onError: (error) => notifyApiError(notification, error)
   });
 
   const handleRangeChange = (range: null | [Dayjs | null, Dayjs | null]) => {
@@ -113,14 +127,20 @@ export default function RevenuePage() {
         render: (_, record) => (
           <Space>
             <Button aria-label="Edit revenue" icon={<EditOutlined />} onClick={() => handleEdit(record)} />
-            <Popconfirm title="Delete revenue entry?" onConfirm={() => deleteRevenue(record.id).then(() => queryClient.invalidateQueries({ queryKey: ['revenue'] }))}>
-              <Button aria-label="Delete revenue" danger icon={<DeleteOutlined />} />
+            <Popconfirm
+              title="Delete this revenue entry? The linked receipt (if any) will not be affected."
+              onConfirm={() => deleteMutation.mutate(record.id)}
+              okText="Yes, delete"
+              cancelText="Cancel"
+              okButtonProps={{ danger: true }}
+            >
+              <Button aria-label="Delete revenue" danger icon={<DeleteOutlined />} loading={deleteMutation.isPending} />
             </Popconfirm>
           </Space>
         )
       }
     ],
-    [queryClient]
+    [deleteMutation]
   );
 
   return (
@@ -132,8 +152,8 @@ export default function RevenuePage() {
       <Card className="filter-row">
         <Typography.Title level={4} style={{ margin: 0 }}>Total Revenue: {formatCurrency(summaryQuery.data?.totalRevenue)}</Typography.Title>
       </Card>
-      <Table rowKey="id" columns={columns} dataSource={entriesQuery.data?.data ?? []} loading={entriesQuery.isLoading} />
-      <Modal title={editingEntry ? 'Edit Revenue' : 'Add Revenue Entry'} open={isModalOpen} onCancel={() => setIsModalOpen(false)} onOk={() => form.submit()}>
+      <Table rowKey="id" columns={columns} dataSource={entriesQuery.data?.data ?? []} loading={entriesQuery.isLoading} locale={tableLocale('No revenue entries for the selected date range.')} />
+      <Modal title={editingEntry ? 'Edit Revenue' : 'Add Revenue Entry'} open={isModalOpen} onCancel={() => setIsModalOpen(false)} onOk={() => form.submit()} confirmLoading={saveMutation.isPending}>
         <Form form={form} layout="vertical" onFinish={(values) => saveMutation.mutate(values)}>
           <Form.Item name="revenueDate" label="Revenue Date" rules={[{ required: true }]}><DatePicker style={{ width: '100%' }} /></Form.Item>
           <Form.Item name="amount" label="Amount" rules={[{ required: true }]}><InputNumber min={0} precision={2} style={{ width: '100%' }} /></Form.Item>
