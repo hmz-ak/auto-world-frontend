@@ -49,6 +49,9 @@ export default function WorkersPage() {
   const [isProcessModalOpen, setIsProcessModalOpen] = useState(false);
   const isTodaySaturday = new Date().getDay() === 6;
   const paymentDate = isSaturday(new Date()) ? new Date() : nextSaturday(new Date());
+  const processPaymentTooltip = isTodaySaturday
+    ? 'Click to process all worker salaries for this week'
+    : 'Salary payments can only be processed on Saturdays';
   const workersQuery = useQuery({ queryKey: ['workers'], queryFn: () => listWorkers() });
   const previewQuery = useQuery({ queryKey: ['salary-preview'], queryFn: getSalaryPreview });
   const advancesQuery = useQuery({
@@ -195,8 +198,10 @@ export default function WorkersPage() {
                   locale={tableLocale('No workers added yet.')}
                 />
                 <Space direction="vertical" size="middle">
-                  <Tooltip title={isTodaySaturday ? 'Click to process all worker salaries for this week' : 'Salary payments can only be processed on Saturdays'}>
-                    <Button type="primary" disabled={!isTodaySaturday} onClick={handleProcessAll}>Process All Payments</Button>
+                  <Tooltip title={processPaymentTooltip}>
+                    <span>
+                      <Button type="primary" disabled={!isTodaySaturday} onClick={handleProcessAll}>Process All Payments</Button>
+                    </span>
                   </Tooltip>
                   <Typography.Text type="secondary">Next payment date: Saturday, {format(paymentDate, 'dd MMM yyyy')}</Typography.Text>
                   <Typography.Text type="secondary">Pending advances are deducted automatically.</Typography.Text>
