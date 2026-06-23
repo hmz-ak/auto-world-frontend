@@ -5,7 +5,13 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import PageHeader from '../../../shared/components/PageHeader';
 import StatusTag from '../../../shared/components/StatusTag';
-import { INVENTORY_CATEGORIES, INVENTORY_STATUSES, INVENTORY_UNITS } from '../../../shared/constants/appConstants';
+import {
+  INVENTORY_CATEGORIES,
+  INVENTORY_STATUSES,
+  INVENTORY_UNITS,
+  RAW_MATERIAL_SIZE_LABELS,
+  RAW_MATERIAL_SIZES
+} from '../../../shared/constants/appConstants';
 import { useQueryErrorNotifications } from '../../../shared/hooks/useQueryErrorNotifications';
 import { InventoryItem } from '../../../shared/types/domain';
 import { notifyApiError } from '../../../shared/utils/apiErrors';
@@ -23,6 +29,7 @@ interface InventoryFormValues {
   name: string;
   category: string;
   unit: string;
+  rawMaterialSize?: string;
   totalQuantity: number;
   purchasePricePerUnit: number;
   notes?: string;
@@ -36,11 +43,18 @@ export default function InventoryPage() {
   const [category, setCategory] = useState<string | undefined>();
   const [editingItem, setEditingItem] = useState<InventoryItem | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const watchedCategory = Form.useWatch('category', form);
   const query = useQuery({ queryKey: ['inventory', status, category], queryFn: () => listInventory({ status, category }) });
   const summaryQuery = useQuery({ queryKey: ['inventory-summary'], queryFn: getInventorySummary });
   useQueryErrorNotifications(notification, [query, summaryQuery]);
   const saveMutation = useMutation({
-    mutationFn: (values: InventoryFormValues) => editingItem ? updateInventoryItem(editingItem.id, values) : createInventoryItem(values),
+    mutationFn: (values: InventoryFormValues) => {
+      const normalizedValues = {
+        ...values,
+        rawMaterialSize: values.category === 'RAW_MATERIAL' ? values.rawMaterialSize : undefined
+      };
+      return editingItem ? updateInventoryItem(editingItem.id, normalizedValues) : createInventoryItem(normalizedValues);
+    },
     onSuccess: async () => {
       message.success('Inventory item saved.');
       setIsModalOpen(false);
@@ -65,6 +79,7 @@ export default function InventoryPage() {
     () => [
       { title: 'Name', dataIndex: 'name' },
       { title: 'Category', dataIndex: 'category' },
+      { title: 'Size', render: (_, record) => record.rawMaterialSize ? RAW_MATERIAL_SIZE_LABELS[record.rawMaterialSize] ?? record.rawMaterialSize : '-' },
       { title: 'Unit', dataIndex: 'unit' },
       { title: 'Available Qty', dataIndex: 'availableQuantity' },
       { title: 'Consumed Qty', dataIndex: 'consumedQuantity' },
@@ -104,6 +119,7 @@ export default function InventoryPage() {
       name: item.name,
       category: item.category,
       unit: item.unit,
+      rawMaterialSize: item.rawMaterialSize ?? undefined,
       totalQuantity: Number(item.totalQuantity),
       purchasePricePerUnit: Number(item.purchasePricePerUnit),
       notes: item.notes ?? undefined
@@ -135,7 +151,21 @@ export default function InventoryPage() {
       <Modal title={editingItem ? 'Edit Item' : 'Add Item'} open={isModalOpen} onCancel={() => setIsModalOpen(false)} onOk={() => form.submit()} confirmLoading={saveMutation.isPending}>
         <Form form={form} layout="vertical" onFinish={(values) => saveMutation.mutate(values)}>
           <Form.Item name="name" label="Name" rules={[{ required: true }]}><Input /></Form.Item>
-          <Form.Item name="category" label="Category" rules={[{ required: true }]}><Select options={INVENTORY_CATEGORIES.map((value) => ({ value, label: value }))} /></Form.Item>
+          <Form.Item name="category" label="Category" rules={[{ required: true }]}>
+            <Select
+              options={INVENTORY_CATEGORIES.map((value) => ({ value, label: value }))}
+              onChange={(value) => {
+                if (value !== 'RAW_MATERIAL') {
+                  form.setFieldValue('rawMaterialSize', undefined);
+                }
+              }}
+            />
+          </Form.Item>
+          {watchedCategory === 'RAW_MATERIAL' && (
+            <Form.Item name="rawMaterialSize" label="Raw Material Size" rules={[{ required: true }]}>
+              <Select options={RAW_MATERIAL_SIZES.map((value) => ({ value, label: RAW_MATERIAL_SIZE_LABELS[value] }))} />
+            </Form.Item>
+          )}
           <Form.Item name="unit" label="Unit" rules={[{ required: true }]}><Select options={INVENTORY_UNITS.map((value) => ({ value, label: value }))} /></Form.Item>
           <Form.Item name="totalQuantity" label="Total Quantity" rules={[{ required: true }]}><InputNumber min={0} precision={2} style={{ width: '100%' }} /></Form.Item>
           <Form.Item name="purchasePricePerUnit" label="Purchase Price Per Unit" rules={[{ required: true }]}><InputNumber min={0} precision={2} style={{ width: '100%' }} /></Form.Item>

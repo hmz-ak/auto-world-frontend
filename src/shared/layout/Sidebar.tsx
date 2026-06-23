@@ -26,7 +26,7 @@ const items: MenuProps['items'] = [
   { key: '/workers', icon: <TeamOutlined />, label: 'Workers & Salaries' },
   { key: '/purchase-orders', icon: <ShoppingCartOutlined />, label: 'Purchase Orders' },
   { key: '/receipts', icon: <FileTextOutlined />, label: 'Receipts' },
-  { key: '/audit', icon: <AuditOutlined />, label: 'Audit' },
+  { key: '/manufacturing', icon: <AuditOutlined />, label: 'Manufacturing' },
   { key: '/revenue', icon: <DollarOutlined />, label: 'Revenue' },
   { key: '/expenses', icon: <WalletOutlined />, label: 'Expenses' },
   { key: '/reports', icon: <BarChartOutlined />, label: 'Profit Reports' }

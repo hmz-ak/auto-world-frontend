@@ -37,6 +37,10 @@ export const API = {
     LIST: '/audit',
     DETAIL: (id: number) => `/audit/${id}`
   },
+  MANUFACTURING: {
+    LIST: '/manufacturing',
+    DETAIL: (id: number) => `/manufacturing/${id}`
+  },
   REVENUE: {
     LIST: '/revenue',
     DETAIL: (id: number) => `/revenue/${id}`,

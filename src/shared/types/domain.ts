@@ -13,10 +13,12 @@ export interface InventoryItem {
   name: string;
   category: string;
   unit: string;
+  rawMaterialSize?: string | null;
   totalQuantity: number;
   availableQuantity: number;
   consumedQuantity: number;
   purchasePricePerUnit: number;
+  totalValue?: number;
   status: string;
   notes?: string | null;
 }
@@ -112,9 +114,31 @@ export interface AuditLog {
   productProduced: string;
   quantityProduced: number;
   productionDate: string;
-  linkedOrder?: PurchaseOrder | null;
+  linkedOrderId?: number | null;
+  linkedOrderNumber?: string | null;
+  clientId?: number | null;
+  clientName?: string | null;
+  manufacturingItems?: ManufacturingItem[];
+  totalWeightConsumed?: number;
   notes?: string | null;
-  items?: Array<{ id: number; inventoryItem: InventoryItem; quantityConsumed: number }>;
+  consumedItems?: ConsumedInventoryItem[];
+  createdAt?: string;
+}
+
+export interface ManufacturingItem {
+  kamaniType: string;
+  quantity: number;
+  unitWeight: number;
+  totalWeight: number;
+}
+
+export interface ConsumedInventoryItem {
+  id: number;
+  inventoryItemId: number;
+  inventoryItemName: string;
+  rawMaterialSize?: string | null;
+  unit: string;
+  quantityConsumed: number;
 }
 
 export interface RevenueEntry {

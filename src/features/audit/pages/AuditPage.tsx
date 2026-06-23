@@ -1,217 +1,363 @@
 import { DeleteOutlined, EyeOutlined, PlusOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Drawer, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Table, Tooltip, Typography } from 'antd';
+import {
+  Alert,
+  App,
+  Button,
+  Card,
+  DatePicker,
+  Drawer,
+  Form,
+  Input,
+  InputNumber,
+  Modal,
+  Popconfirm,
+  Select,
+  Space,
+  Table,
+  Typography
+} from 'antd';
 import { ColumnsType } from 'antd/es/table';
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import dayjs, { Dayjs } from 'dayjs';
 import PageHeader from '../../../shared/components/PageHeader';
+import {
+  KAMANI_TYPES_BY_CLIENT,
+  RAW_MATERIAL_SIZE_LABELS
+} from '../../../shared/constants/appConstants';
 import { useQueryErrorNotifications } from '../../../shared/hooks/useQueryErrorNotifications';
-import { AuditLog } from '../../../shared/types/domain';
+import { AuditLog, ManufacturingItem } from '../../../shared/types/domain';
 import { notifyApiError } from '../../../shared/utils/apiErrors';
+import { formatDate } from '../../../shared/utils/formatters';
 import { tableLocale } from '../../../shared/utils/tableLocale';
-import { listInventory } from '../../inventory/services/inventoryService';
-import { listPurchaseOrders } from '../../purchase-orders/services/purchaseOrdersService';
-import { createAuditLog, getAuditLog, listAuditLogs } from '../services/auditService';
+import {
+  createManufacturingRecord,
+  getManufacturingRecord,
+  listManufacturingClients,
+  listManufacturingRecords,
+  listRawMaterialInventory
+} from '../services/auditService';
 
-interface AuditItemFormValue {
-  inventoryItemId?: number;
-  quantityConsumed?: number;
+interface KamaniLineFormValue {
+  kamaniType?: string;
+  quantity?: number;
 }
 
-interface AuditFormValues {
-  items?: AuditItemFormValue[];
+interface ManufacturingFormValues {
+  clientId?: number;
+  rawMaterialInventoryItemId?: number;
+  productionDate?: Dayjs;
+  notes?: string;
+  kamaniItems?: KamaniLineFormValue[];
+}
+
+interface ManufacturingPreviewRow extends KamaniLineFormValue {
+  key: string;
+  unitWeight: number;
+  totalWeight: number;
+}
+
+function formatKg(value: number | string | null | undefined): string {
+  return `${Number(value ?? 0).toLocaleString('en-PK', { maximumFractionDigits: 2 })} kg`;
+}
+
+function getRawMaterialLabel(name: string, rawMaterialSize?: string | null): string {
+  const sizeLabel = rawMaterialSize ? RAW_MATERIAL_SIZE_LABELS[rawMaterialSize] ?? rawMaterialSize : null;
+  return sizeLabel ? `${name} (${sizeLabel})` : name;
 }
 
 export default function AuditPage() {
-  const [form] = Form.useForm<AuditFormValues>();
-  const { notification } = App.useApp();
+  const [form] = Form.useForm<ManufacturingFormValues>();
+  const { message, notification } = App.useApp();
   const queryClient = useQueryClient();
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [viewingLog, setViewingLog] = useState<AuditLog | null>(null);
-  const logsQuery = useQuery({ queryKey: ['audit'], queryFn: () => listAuditLogs() });
-  const inventoryQuery = useQuery({ queryKey: ['inventory-options'], queryFn: () => listInventory({ limit: 100 }) });
-  const ordersQuery = useQuery({ queryKey: ['purchase-order-options'], queryFn: () => listPurchaseOrders({ limit: 100 }) });
-  const watchedItems = Form.useWatch('items', form) ?? [];
-  const inventoryById = useMemo(
-    () => new Map((inventoryQuery.data?.data ?? []).map((item) => [item.id, item])),
-    [inventoryQuery.data?.data]
-  );
-  const consumedByInventoryId = useMemo(() => {
-    const totals = new Map<number, number>();
-    watchedItems.forEach((item) => {
-      if (!item?.inventoryItemId) {
-        return;
-      }
-      totals.set(
-        item.inventoryItemId,
-        (totals.get(item.inventoryItemId) ?? 0) + Number(item.quantityConsumed ?? 0)
-      );
-    });
-    return totals;
-  }, [watchedItems]);
-  const hasConsumedItems = useMemo(
-    () => watchedItems.some((item) => item?.inventoryItemId && Number(item.quantityConsumed ?? 0) > 0),
-    [watchedItems]
-  );
-  const hasStockViolation = useMemo(
-    () =>
-      watchedItems.some((item) => {
-        if (!item?.inventoryItemId) {
-          return false;
-        }
-        const inventoryItem = inventoryById.get(item.inventoryItemId);
-        if (!inventoryItem) {
-          return false;
-        }
-        return (consumedByInventoryId.get(item.inventoryItemId) ?? 0) > Number(inventoryItem.availableQuantity);
-      }),
-    [consumedByInventoryId, inventoryById, watchedItems]
-  );
-  useQueryErrorNotifications(notification, [logsQuery, inventoryQuery, ordersQuery]);
-  const createMutation = useMutation({
-    mutationFn: createAuditLog,
-    onSuccess: async (_batch, values) => {
-      const items = (values.items as AuditItemFormValue[] | undefined) ?? [];
-      const totals = new Map<number, number>();
-      items.forEach((item) => {
-        if (!item.inventoryItemId) {
-          return;
-        }
-        totals.set(item.inventoryItemId, (totals.get(item.inventoryItemId) ?? 0) + Number(item.quantityConsumed ?? 0));
-      });
-      const deductedItems = Array.from(totals.entries()).map(([inventoryItemId, quantity]) => {
-        const inventoryItem = inventoryById.get(inventoryItemId);
-        const availableQuantity = Number(inventoryItem?.availableQuantity ?? 0);
-        const unit = inventoryItem?.unit ?? '';
-        return `${inventoryItem?.name ?? 'Item'}: deducted ${quantity.toFixed(2)} ${unit}, new available ${(availableQuantity - quantity).toFixed(2)} ${unit}`;
-      });
+  const recordsQuery = useQuery({ queryKey: ['manufacturing'], queryFn: () => listManufacturingRecords() });
+  const clientsQuery = useQuery({ queryKey: ['manufacturing-clients'], queryFn: listManufacturingClients });
+  const rawMaterialsQuery = useQuery({ queryKey: ['raw-material-inventory'], queryFn: listRawMaterialInventory });
+  const watchedClientId = Form.useWatch('clientId', form);
+  const watchedRawMaterialId = Form.useWatch('rawMaterialInventoryItemId', form);
+  const watchedProductionDate = Form.useWatch('productionDate', form);
+  const watchedKamaniItems = Form.useWatch('kamaniItems', form) ?? [];
 
-      notification.success({
-        message: 'Production Batch Logged',
-        description: deductedItems.length ? deductedItems.join('\n') : 'Inventory was deducted successfully.',
-        placement: 'topRight',
-        duration: 4
-      });
+  useQueryErrorNotifications(notification, [recordsQuery, clientsQuery, rawMaterialsQuery]);
+
+  const clientsById = useMemo(
+    () => new Map((clientsQuery.data?.data ?? []).map((client) => [client.id, client])),
+    [clientsQuery.data?.data]
+  );
+  const rawMaterialById = useMemo(
+    () => new Map((rawMaterialsQuery.data?.data ?? []).map((item) => [item.id, item])),
+    [rawMaterialsQuery.data?.data]
+  );
+  const selectedClientName = watchedClientId ? clientsById.get(watchedClientId)?.name : undefined;
+  const selectedRawMaterial = watchedRawMaterialId ? rawMaterialById.get(watchedRawMaterialId) : undefined;
+  const kamaniSpecs = useMemo(
+    () => KAMANI_TYPES_BY_CLIENT[selectedClientName ?? ''] ?? [],
+    [selectedClientName]
+  );
+  const kamaniSpecByType = useMemo(
+    () => new Map(kamaniSpecs.map((item) => [item.kamaniType, item])),
+    [kamaniSpecs]
+  );
+  const previewRows = useMemo<ManufacturingPreviewRow[]>(
+    () =>
+      watchedKamaniItems.map((item, index) => {
+        const spec = item?.kamaniType ? kamaniSpecByType.get(item.kamaniType) : undefined;
+        const quantity = Number(item?.quantity ?? 0);
+        const unitWeight = Number(spec?.weightKg ?? 0);
+        return {
+          key: `${index}-${item?.kamaniType ?? 'blank'}`,
+          kamaniType: item?.kamaniType,
+          quantity,
+          unitWeight,
+          totalWeight: unitWeight * quantity
+        };
+      }),
+    [kamaniSpecByType, watchedKamaniItems]
+  );
+  const totalWeightConsumed = useMemo(
+    () => previewRows.reduce((total, item) => total + item.totalWeight, 0),
+    [previewRows]
+  );
+  const hasKamaniLines = useMemo(
+    () => previewRows.some((item) => item.kamaniType && Number(item.quantity ?? 0) > 0),
+    [previewRows]
+  );
+  const availableRawMaterial = Number(selectedRawMaterial?.availableQuantity ?? 0);
+  const hasStockViolation = Boolean(selectedRawMaterial && totalWeightConsumed > availableRawMaterial);
+  const isSubmitDisabled = !watchedClientId || !watchedRawMaterialId || !watchedProductionDate || !hasKamaniLines || hasStockViolation;
+
+  const createMutation = useMutation({
+    mutationFn: createManufacturingRecord,
+    onSuccess: async (record) => {
+      message.success(`Manufacturing record saved. ${formatKg(record.totalWeightConsumed)} consumed.`);
       setIsDrawerOpen(false);
       form.resetFields();
-      await queryClient.invalidateQueries({ queryKey: ['audit'] });
+      await queryClient.invalidateQueries({ queryKey: ['manufacturing'] });
+      await queryClient.invalidateQueries({ queryKey: ['raw-material-inventory'] });
       await queryClient.invalidateQueries({ queryKey: ['inventory'] });
-      await queryClient.invalidateQueries({ queryKey: ['inventory-options'] });
+      await queryClient.invalidateQueries({ queryKey: ['inventory-summary'] });
     },
     onError: (error) => notifyApiError(notification, error)
   });
+
   const columns = useMemo<ColumnsType<AuditLog>>(
     () => [
       { title: 'Batch #', dataIndex: 'batchNumber' },
-      { title: 'Product Produced', dataIndex: 'productProduced' },
-      { title: 'Qty Produced', dataIndex: 'quantityProduced' },
-      { title: 'Production Date', dataIndex: 'productionDate' },
-      { title: 'Linked Order', render: (_, record) => record.linkedOrder?.orderNumber ?? '-' },
-      { title: 'Items Consumed', render: (_, record) => record.items?.length ?? 0 },
-      { title: 'Actions', render: (_, record) => <Button aria-label="View audit details" icon={<EyeOutlined />} onClick={() => getAuditLog(record.id).then(setViewingLog)} /> }
+      { title: 'Client', render: (_, record) => record.clientName ?? '-' },
+      {
+        title: 'Raw Material',
+        render: (_, record) => {
+          const consumedItem = record.consumedItems?.[0];
+          return consumedItem ? getRawMaterialLabel(consumedItem.inventoryItemName, consumedItem.rawMaterialSize) : '-';
+        }
+      },
+      {
+        title: 'Kamani Types',
+        render: (_, record) => (record.manufacturingItems ?? []).map((item) => `${item.kamaniType} × ${item.quantity}`).join(', ') || '-'
+      },
+      { title: 'Total Weight', render: (_, record) => formatKg(record.totalWeightConsumed) },
+      { title: 'Production Date', render: (_, record) => formatDate(record.productionDate) },
+      {
+        title: 'Actions',
+        render: (_, record) => (
+          <Button aria-label="View manufacturing details" icon={<EyeOutlined />} onClick={() => handleView(record.id)} />
+        )
+      }
     ],
     []
   );
 
-  const handleSubmit = (values: AuditFormValues) => {
+  const detailRows = useMemo(
+    () => (viewingLog?.manufacturingItems ?? []).map((item, index) => ({ ...item, rowKey: `${index}-${item.kamaniType}` })),
+    [viewingLog?.manufacturingItems]
+  );
+
+  const handleOpenDrawer = () => {
+    form.resetFields();
+    form.setFieldsValue({ productionDate: dayjs(), kamaniItems: [{}] });
+    setIsDrawerOpen(true);
+  };
+
+  const handleView = async (id: number) => {
+    try {
+      setViewingLog(await getManufacturingRecord(id));
+    } catch (error) {
+      notifyApiError(notification, error);
+    }
+  };
+
+  const handleClientChange = () => {
+    form.setFieldsValue({ kamaniItems: [{}] });
+  };
+
+  const handleSubmit = (values: ManufacturingFormValues) => {
     if (hasStockViolation) {
       notification.error({
-        message: 'Something went wrong',
-        description: 'One or more consumed quantities exceed available stock.',
+        message: 'Insufficient raw material',
+        description: `Available stock is ${formatKg(availableRawMaterial)}.`,
         placement: 'topRight',
         duration: 4
       });
       return;
     }
 
-    createMutation.mutate(values as unknown as Record<string, unknown>);
+    const kamaniItems = (values.kamaniItems ?? [])
+      .filter((item): item is Required<KamaniLineFormValue> => Boolean(item.kamaniType && Number(item.quantity ?? 0) > 0))
+      .map((item) => ({ kamaniType: item.kamaniType, quantity: Number(item.quantity) }));
+
+    createMutation.mutate({
+      clientId: values.clientId,
+      rawMaterialInventoryItemId: values.rawMaterialInventoryItemId,
+      productionDate: values.productionDate?.format('YYYY-MM-DD'),
+      notes: values.notes,
+      kamaniItems
+    });
   };
 
   return (
     <>
-      <PageHeader title="Audit" actions={<Button type="primary" icon={<PlusOutlined />} onClick={() => setIsDrawerOpen(true)}>Log Production Batch</Button>} />
-      <Table rowKey="id" columns={columns} dataSource={logsQuery.data?.data ?? []} loading={logsQuery.isLoading} locale={tableLocale('No production batches logged yet.')} />
+      <PageHeader
+        title="Manufacturing"
+        actions={<Button type="primary" icon={<PlusOutlined />} onClick={handleOpenDrawer}>Consume Raw Material</Button>}
+      />
+      <Table
+        rowKey="id"
+        columns={columns}
+        dataSource={recordsQuery.data?.data ?? []}
+        loading={recordsQuery.isLoading}
+        pagination={{ total: recordsQuery.data?.meta.total }}
+        locale={tableLocale('No manufacturing records found.')}
+      />
       <Drawer
-        title="Log Production Batch"
+        title="Consume Raw Material"
         open={isDrawerOpen}
         onClose={() => setIsDrawerOpen(false)}
-        width={760}
+        width={820}
         extra={
-          <Tooltip title={!hasConsumedItems ? 'Add at least one consumed inventory item before saving.' : ''}>
-            <Popconfirm
-              title="Confirm inventory deduction"
-              description="The selected quantities will be deducted from available stock permanently."
-              onConfirm={() => form.submit()}
-              disabled={!hasConsumedItems || hasStockViolation}
-              okText="Confirm"
-              cancelText="Cancel"
-            >
-              <Button type="primary" disabled={!hasConsumedItems || hasStockViolation} loading={createMutation.isPending}>Save Batch</Button>
-            </Popconfirm>
-          </Tooltip>
+          <Popconfirm
+            title="Confirm raw material consumption"
+            description="The calculated weight will be deducted from available raw material stock permanently."
+            onConfirm={() => form.submit()}
+            disabled={isSubmitDisabled}
+            okText="Confirm"
+            cancelText="Cancel"
+          >
+            <Button type="primary" disabled={isSubmitDisabled} loading={createMutation.isPending}>Confirm Consumption</Button>
+          </Popconfirm>
         }
       >
-        <Form form={form} layout="vertical" initialValues={{ items: [{}] }} onFinish={handleSubmit}>
-          <Form.Item name="productProduced" label="Product Produced" rules={[{ required: true }]}><Input /></Form.Item>
-          <Form.Item name="quantityProduced" label="Quantity Produced" rules={[{ required: true }]}><InputNumber min={0.01} precision={2} style={{ width: '100%' }} /></Form.Item>
-          <Form.Item name="productionDate" label="Production Date" rules={[{ required: true }]}><Input type="date" /></Form.Item>
-          <Form.Item name="linkedOrderId" label="Link to Order"><Select allowClear options={(ordersQuery.data?.data ?? []).map((order) => ({ value: order.id, label: order.orderNumber }))} /></Form.Item>
-          <Form.Item name="notes" label="Notes"><Input.TextArea rows={2} /></Form.Item>
-          <Form.List name="items">
+        <Form form={form} layout="vertical" initialValues={{ productionDate: dayjs(), kamaniItems: [{}] }} onFinish={handleSubmit}>
+          <Form.Item name="clientId" label="Select Client" rules={[{ required: true }]}>
+            <Select
+              placeholder="New Asia or Pak Star"
+              options={(clientsQuery.data?.data ?? []).map((client) => ({ value: client.id, label: client.name }))}
+              loading={clientsQuery.isLoading}
+              onChange={handleClientChange}
+            />
+          </Form.Item>
+          <Form.Item name="rawMaterialInventoryItemId" label="Select Raw Material & Size" rules={[{ required: true }]}>
+            <Select
+              showSearch
+              optionFilterProp="label"
+              placeholder="Select available raw material"
+              loading={rawMaterialsQuery.isLoading}
+              options={(rawMaterialsQuery.data?.data ?? []).map((item) => ({
+                value: item.id,
+                label: `${getRawMaterialLabel(item.name, item.rawMaterialSize)} - ${formatKg(item.availableQuantity)} available`
+              }))}
+            />
+          </Form.Item>
+          {selectedRawMaterial && (
+            <Typography.Text type="secondary">
+              Available: {formatKg(selectedRawMaterial.availableQuantity)}
+            </Typography.Text>
+          )}
+          <Form.Item name="productionDate" label="Production Date" rules={[{ required: true }]}>
+            <DatePicker style={{ width: '100%' }} />
+          </Form.Item>
+          <Form.Item name="notes" label="Notes">
+            <Input.TextArea rows={2} />
+          </Form.Item>
+          <Typography.Title level={5}>Select Kamani Types & Quantities</Typography.Title>
+          {!selectedClientName && (
+            <Alert type="info" showIcon message="Select a client to load that client's kamani types." style={{ marginBottom: 12 }} />
+          )}
+          <Form.List name="kamaniItems">
             {(fields, { add, remove }) => (
               <Space direction="vertical" style={{ width: '100%' }}>
                 {fields.map(({ key, name, ...restField }) => {
-                  const selectedInventoryId = watchedItems[name]?.inventoryItemId;
-                  const selectedInventoryItem = selectedInventoryId ? inventoryById.get(selectedInventoryId) : undefined;
-                  const availableQuantity = Number(selectedInventoryItem?.availableQuantity ?? 0);
-                  const consumedQuantity = selectedInventoryId ? consumedByInventoryId.get(selectedInventoryId) ?? 0 : 0;
-                  const isOverAvailable = Boolean(selectedInventoryItem && consumedQuantity > availableQuantity);
-                  const unit = selectedInventoryItem?.unit?.toLowerCase() ?? '';
-
+                  const row = previewRows[name];
                   return (
-                    <Space key={key} direction="vertical" style={{ width: '100%' }}>
-                      <Space align="baseline" wrap>
-                        <Space direction="vertical" size={2}>
-                          <Form.Item {...restField} name={[name, 'inventoryItemId']} rules={[{ required: true }]} style={{ marginBottom: 0 }}>
-                            <Select style={{ width: 280 }} placeholder="Inventory Item" options={(inventoryQuery.data?.data ?? []).map((item) => ({ value: item.id, label: `${item.name} (${item.availableQuantity} ${item.unit} available)` }))} />
-                          </Form.Item>
-                          {selectedInventoryItem && (
-                            <Typography.Text type="secondary">
-                              Available: {availableQuantity.toFixed(2)} {unit}
-                            </Typography.Text>
-                          )}
-                        </Space>
-                        <Form.Item {...restField} name={[name, 'quantityConsumed']} rules={[{ required: true }]} style={{ marginBottom: 0 }}>
-                          <InputNumber min={0.01} max={selectedInventoryItem ? availableQuantity : undefined} precision={2} placeholder="Quantity" />
-                        </Form.Item>
-                        <Button aria-label="Remove consumed item" icon={<DeleteOutlined />} onClick={() => remove(name)} />
-                      </Space>
-                      {isOverAvailable && (
-                        <Alert
-                          type="warning"
-                          showIcon
-                          message={`Exceeds available stock. Max: ${availableQuantity.toFixed(2)} ${unit}`}
+                    <Space key={key} align="baseline" wrap>
+                      <Form.Item {...restField} name={[name, 'kamaniType']} rules={[{ required: true }]} style={{ marginBottom: 0 }}>
+                        <Select
+                          disabled={!selectedClientName}
+                          placeholder="Kamani Type"
+                          style={{ width: 220 }}
+                          options={kamaniSpecs.map((item) => ({
+                            value: item.kamaniType,
+                            label: `${item.kamaniType} (${formatKg(item.weightKg)})`
+                          }))}
                         />
-                      )}
+                      </Form.Item>
+                      <Form.Item {...restField} name={[name, 'quantity']} rules={[{ required: true }]} style={{ marginBottom: 0 }}>
+                        <InputNumber min={1} precision={0} placeholder="Quantity" style={{ width: 140 }} />
+                      </Form.Item>
+                      <Typography.Text type="secondary" style={{ width: 190 }}>
+                        {row?.kamaniType ? `Weight: ${formatKg(row.unitWeight)} each` : 'Weight: -'}
+                      </Typography.Text>
+                      <Typography.Text strong style={{ width: 180 }}>
+                        Total: {formatKg(row?.totalWeight)}
+                      </Typography.Text>
+                      <Button aria-label="Remove kamani type" icon={<DeleteOutlined />} onClick={() => remove(name)} />
                     </Space>
                   );
                 })}
-                <Button onClick={() => add()} icon={<PlusOutlined />}>Add Consumed Item</Button>
+                <Button onClick={() => add()} icon={<PlusOutlined />} disabled={!selectedClientName}>Add Kamani Type</Button>
               </Space>
             )}
           </Form.List>
+          <Card style={{ marginTop: 16 }}>
+            <Space direction="vertical" style={{ width: '100%' }}>
+              <Typography.Text strong>Total weight consumed: {formatKg(totalWeightConsumed)}</Typography.Text>
+              {hasStockViolation && (
+                <Alert
+                  type="warning"
+                  showIcon
+                  message={`Exceeds available raw material. Max: ${formatKg(availableRawMaterial)}`}
+                />
+              )}
+            </Space>
+          </Card>
         </Form>
       </Drawer>
-      <Modal title="Batch Details" open={Boolean(viewingLog)} onCancel={() => setViewingLog(null)} footer={null}>
-        <Table
-          rowKey="id"
-          dataSource={viewingLog?.items ?? []}
-          columns={[
-            { title: 'Inventory Item', render: (_, record) => record.inventoryItem.name },
-            { title: 'Quantity Consumed', dataIndex: 'quantityConsumed' }
-          ]}
-          pagination={false}
-          locale={tableLocale('No consumed items found.')}
-        />
+      <Modal title="Manufacturing Details" open={Boolean(viewingLog)} onCancel={() => setViewingLog(null)} footer={null} width={760}>
+        <Space direction="vertical" style={{ width: '100%' }}>
+          <Typography.Text strong>{viewingLog?.batchNumber}</Typography.Text>
+          <Typography.Text>Client: {viewingLog?.clientName ?? '-'}</Typography.Text>
+          <Typography.Text>
+            Raw Material: {
+              viewingLog?.consumedItems?.[0]
+                ? getRawMaterialLabel(viewingLog.consumedItems[0].inventoryItemName, viewingLog.consumedItems[0].rawMaterialSize)
+                : '-'
+            }
+          </Typography.Text>
+          <Table
+            rowKey="rowKey"
+            dataSource={detailRows}
+            columns={[
+              { title: 'Kamani Type', dataIndex: 'kamaniType' },
+              { title: 'Quantity', dataIndex: 'quantity' },
+              { title: 'Weight / Type', render: (_, record: ManufacturingItem) => formatKg(record.unitWeight) },
+              { title: 'Total Weight', render: (_, record: ManufacturingItem) => formatKg(record.totalWeight) }
+            ]}
+            pagination={false}
+            locale={tableLocale('No kamani lines found.')}
+          />
+          <Typography.Text strong>Total Weight Consumed: {formatKg(viewingLog?.totalWeightConsumed)}</Typography.Text>
+        </Space>
       </Modal>
     </>
   );

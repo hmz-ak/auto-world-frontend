@@ -40,6 +40,7 @@ export default function AppRouter() {
               <Route path="purchase-orders" element={<PurchaseOrdersPage />} />
               <Route path="receipts" element={<ReceiptsPage />} />
               <Route path="audit" element={<AuditPage />} />
+              <Route path="manufacturing" element={<AuditPage />} />
               <Route path="revenue" element={<RevenuePage />} />
               <Route path="expenses" element={<ExpensesPage />} />
               <Route path="reports" element={<ReportsPage />} />
