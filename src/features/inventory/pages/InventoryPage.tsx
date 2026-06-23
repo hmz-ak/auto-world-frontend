@@ -81,6 +81,7 @@ export default function InventoryPage() {
       { title: 'Category', dataIndex: 'category' },
       { title: 'Size', render: (_, record) => record.rawMaterialSize ? RAW_MATERIAL_SIZE_LABELS[record.rawMaterialSize] ?? record.rawMaterialSize : '-' },
       { title: 'Unit', dataIndex: 'unit' },
+      { title: 'Total Qty', dataIndex: 'totalQuantity' },
       { title: 'Available Qty', dataIndex: 'availableQuantity' },
       { title: 'Consumed Qty', dataIndex: 'consumedQuantity' },
       { title: 'Price/Unit', render: (_, record) => formatCurrency(record.purchasePricePerUnit) },
