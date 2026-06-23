@@ -88,6 +88,23 @@ function getRawMaterialLabel(name: string, rawMaterialSize?: string | null): str
   return sizeLabel ? `${name} (${sizeLabel})` : name;
 }
 
+function getCurrentProcessPhase(processSteps: ManufacturingProcessStep[]): string {
+  if (!processSteps.length) {
+    return '-';
+  }
+
+  if (processSteps.every((step) => step.status === 'COMPLETED')) {
+    return 'All phases completed';
+  }
+
+  const inProgressStep = processSteps.find((step) => step.status === 'IN_PROGRESS');
+  if (inProgressStep) {
+    return inProgressStep.label;
+  }
+
+  return 'Not started';
+}
+
 const PROCESS_STATUS_COLORS: Record<string, string> = {
   PENDING: 'default',
   IN_PROGRESS: 'orange',
@@ -350,6 +367,10 @@ export default function AuditPage() {
             {record.manufacturingStatus.replace(/_/g, ' ')}
           </Tag>
         )
+      },
+      {
+        title: 'Current Phase',
+        render: (_, record) => getCurrentProcessPhase(record.processSteps)
       },
       {
         title: 'Kamani Types',
