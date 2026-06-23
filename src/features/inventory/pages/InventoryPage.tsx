@@ -31,6 +31,7 @@ interface InventoryFormValues {
   unit: string;
   rawMaterialSize?: string;
   totalQuantity: number;
+  availableQuantity?: number;
   purchasePricePerUnit: number;
   notes?: string;
 }
@@ -85,7 +86,7 @@ export default function InventoryPage() {
       { title: 'Available Qty', dataIndex: 'availableQuantity' },
       { title: 'Consumed Qty', dataIndex: 'consumedQuantity' },
       { title: 'Price/Unit', render: (_, record) => formatCurrency(record.purchasePricePerUnit) },
-      { title: 'Total Value', render: (_, record) => formatCurrency(Number(record.availableQuantity) * Number(record.purchasePricePerUnit)) },
+      { title: 'Total Value', render: (_, record) => formatCurrency(record.totalValue ?? Number(record.availableQuantity) * Number(record.purchasePricePerUnit)) },
       { title: 'Status', render: (_, record) => <StatusTag value={record.status} mode="badge" /> },
       {
         title: 'Actions',
@@ -122,6 +123,7 @@ export default function InventoryPage() {
       unit: item.unit,
       rawMaterialSize: item.rawMaterialSize ?? undefined,
       totalQuantity: Number(item.totalQuantity),
+      availableQuantity: Number(item.availableQuantity),
       purchasePricePerUnit: Number(item.purchasePricePerUnit),
       notes: item.notes ?? undefined
     });
@@ -169,6 +171,11 @@ export default function InventoryPage() {
           )}
           <Form.Item name="unit" label="Unit" rules={[{ required: true }]}><Select options={INVENTORY_UNITS.map((value) => ({ value, label: value }))} /></Form.Item>
           <Form.Item name="totalQuantity" label="Total Quantity" rules={[{ required: true }]}><InputNumber min={0} precision={2} style={{ width: '100%' }} /></Form.Item>
+          {editingItem && (
+            <Form.Item name="availableQuantity" label="Available Quantity" rules={[{ required: true }]}>
+              <InputNumber min={0} precision={2} style={{ width: '100%' }} />
+            </Form.Item>
+          )}
           <Form.Item name="purchasePricePerUnit" label="Purchase Price Per Unit" rules={[{ required: true }]}><InputNumber min={0} precision={2} style={{ width: '100%' }} /></Form.Item>
           <Form.Item name="notes" label="Notes"><Input.TextArea rows={3} /></Form.Item>
         </Form>
