@@ -5,7 +5,7 @@ import type { ColumnsType } from 'antd/es/table';
 import { useCallback, useMemo, useState } from 'react';
 import PageHeader from '../../../shared/components/PageHeader';
 import StatusTag from '../../../shared/components/StatusTag';
-import { ORDER_STATUSES } from '../../../shared/constants/appConstants';
+import { KAMANI_TYPES_BY_CLIENT, ORDER_STATUSES } from '../../../shared/constants/appConstants';
 import { useQueryErrorNotifications } from '../../../shared/hooks/useQueryErrorNotifications';
 import type { PurchaseOrderListItem } from '../../../shared/types/domain';
 import { notifyApiError } from '../../../shared/utils/apiErrors';
@@ -16,8 +16,19 @@ import { ReceiptDrawer } from '../../receipts';
 import PurchaseOrderDetailModal from '../components/PurchaseOrderDetailModal';
 import { cancelPurchaseOrder, createPurchaseOrder, listPurchaseOrders } from '../services/purchaseOrdersService';
 
+interface PurchaseOrderLineItemFormValue {
+  productName?: string;
+  quantity?: number;
+  unitPrice?: number;
+}
+
+interface PurchaseOrderFormValues {
+  clientId?: number;
+  lineItems?: PurchaseOrderLineItemFormValue[];
+}
+
 export default function PurchaseOrdersPage() {
-  const [form] = Form.useForm();
+  const [form] = Form.useForm<PurchaseOrderFormValues>();
   const { message, notification } = App.useApp();
   const queryClient = useQueryClient();
   const [clientId, setClientId] = useState<number | undefined>();
@@ -36,6 +47,20 @@ export default function PurchaseOrdersPage() {
     queryFn: () => listClients({ isActive: true, limit: 100 })
   });
   useQueryErrorNotifications(notification, [ordersQuery, clientsQuery]);
+  const watchedOrderClientId = Form.useWatch('clientId', form);
+  const clientById = useMemo(
+    () => new Map((clientsQuery.data?.data ?? []).map((client) => [client.id, client])),
+    [clientsQuery.data?.data]
+  );
+  const selectedOrderClientName = watchedOrderClientId ? clientById.get(watchedOrderClientId)?.name : undefined;
+  const kamaniProductOptions = useMemo(
+    () =>
+      (KAMANI_TYPES_BY_CLIENT[selectedOrderClientName ?? ''] ?? []).map((item) => ({
+        value: item.kamaniType,
+        label: `${item.kamaniType} (${item.weightKg} kg)`
+      })),
+    [selectedOrderClientName]
+  );
 
   const createMutation = useMutation({
     mutationFn: createPurchaseOrder,
@@ -67,6 +92,14 @@ export default function PurchaseOrdersPage() {
     setIsReceiptDrawerOpen(false);
     setReceiptOrderId(null);
   }, []);
+
+  const handleOrderClientChange = useCallback(() => {
+    const currentLineItems = (form.getFieldValue('lineItems') ?? [{}]) as PurchaseOrderLineItemFormValue[];
+    form.setFieldValue(
+      'lineItems',
+      currentLineItems.map((item) => ({ ...item, productName: undefined }))
+    );
+  }, [form]);
 
   const columns = useMemo<ColumnsType<PurchaseOrderListItem>>(
     () => [
@@ -151,9 +184,12 @@ export default function PurchaseOrdersPage() {
           </Button>
         }
       >
-        <Form form={form} layout="vertical" initialValues={{ lineItems: [{}] }} onFinish={(values) => createMutation.mutate(values)}>
+        <Form form={form} layout="vertical" initialValues={{ lineItems: [{}] }} onFinish={(values) => createMutation.mutate(values as Record<string, unknown>)}>
           <Form.Item name="clientId" label="Client" rules={[{ required: true }]}>
-            <Select options={(clientsQuery.data?.data ?? []).map((client) => ({ value: client.id, label: client.name }))} />
+            <Select
+              options={(clientsQuery.data?.data ?? []).map((client) => ({ value: client.id, label: client.name }))}
+              onChange={handleOrderClientChange}
+            />
           </Form.Item>
           <Form.Item name="orderDate" label="Order Date" rules={[{ required: true }]}>
             <Input type="date" />
@@ -170,7 +206,14 @@ export default function PurchaseOrdersPage() {
                 {fields.map(({ key, name, ...restField }) => (
                   <Space key={key} align="baseline" wrap>
                     <Form.Item {...restField} name={[name, 'productName']} rules={[{ required: true }]}>
-                      <Input placeholder="Product Name" />
+                      <Select
+                        disabled={!selectedOrderClientName || kamaniProductOptions.length === 0}
+                        placeholder={selectedOrderClientName ? 'Kamani Type' : 'Select client first'}
+                        showSearch
+                        optionFilterProp="label"
+                        style={{ width: 260 }}
+                        options={kamaniProductOptions}
+                      />
                     </Form.Item>
                     <Form.Item {...restField} name={[name, 'quantity']} rules={[{ required: true }, { type: 'number', min: 0.01, message: 'Quantity must be greater than 0' }]}>
                       <InputNumber min={0.01} precision={2} placeholder="Qty" />
