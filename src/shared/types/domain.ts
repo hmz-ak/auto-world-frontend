@@ -120,6 +120,9 @@ export interface AuditLog {
   clientName?: string | null;
   manufacturingItems?: ManufacturingItem[];
   totalWeightConsumed?: number;
+  manufacturingStatus?: string;
+  processSteps?: ManufacturingProcessStep[];
+  isReadyForReceipt?: boolean;
   notes?: string | null;
   consumedItems?: ConsumedInventoryItem[];
   createdAt?: string;
@@ -130,6 +133,34 @@ export interface ManufacturingItem {
   quantity: number;
   unitWeight: number;
   totalWeight: number;
+}
+
+export interface ManufacturingProcessStep {
+  phase: string;
+  label: string;
+  status: string;
+  startedAt: string | null;
+  completedAt: string | null;
+}
+
+export interface ManufacturingProcessSheet {
+  id: number;
+  sheetNumber: string;
+  manufacturingRecordId: number;
+  manufacturingRecordNumber: string;
+  linkedOrderId?: number | null;
+  linkedOrderNumber?: string | null;
+  clientName?: string | null;
+  productionDate: string;
+  manufacturingItems: ManufacturingItem[];
+  quantityProduced: number;
+  totalWeightConsumed: number;
+  manufacturingStatus: string;
+  processSteps: ManufacturingProcessStep[];
+  isReadyForReceipt: boolean;
+  consumedItems?: ConsumedInventoryItem[];
+  notes?: string | null;
+  createdAt?: string;
 }
 
 export interface ConsumedInventoryItem {

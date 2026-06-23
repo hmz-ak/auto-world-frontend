@@ -69,6 +69,7 @@ export default function PurchaseOrdersPage() {
       setIsDrawerOpen(false);
       form.resetFields();
       await queryClient.invalidateQueries({ queryKey: ['purchase-orders'] });
+      await queryClient.invalidateQueries({ queryKey: ['manufacturing'] });
     },
     onError: (error) => notifyApiError(notification, error)
   });

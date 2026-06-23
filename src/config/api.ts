@@ -39,7 +39,11 @@ export const API = {
   },
   MANUFACTURING: {
     LIST: '/manufacturing',
-    DETAIL: (id: number) => `/manufacturing/${id}`
+    DETAIL: (id: number) => `/manufacturing/${id}`,
+    PROCESS_STEP: (id: number) => `/manufacturing/${id}/process-step`,
+    PROCESS_SHEETS: (id: number) => `/manufacturing/${id}/process-sheets`,
+    PROCESS_SHEET_DETAIL: (sheetId: number) => `/manufacturing/process-sheets/${sheetId}`,
+    PROCESS_SHEET_STEP: (sheetId: number) => `/manufacturing/process-sheets/${sheetId}/process-step`
   },
   REVENUE: {
     LIST: '/revenue',

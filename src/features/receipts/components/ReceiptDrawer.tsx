@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Drawer, Form, Input, InputNumber, Select, Space, Typography } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import { useQueryErrorNotifications } from '../../../shared/hooks/useQueryErrorNotifications';
-import type { PurchaseOrder, ReceiptItem } from '../../../shared/types/domain';
+import type { ManufacturingItem, PurchaseOrder, ReceiptItem } from '../../../shared/types/domain';
 import { notifyApiError } from '../../../shared/utils/apiErrors';
 import { formatCurrency } from '../../../shared/utils/formatters';
 import { listClients } from '../../clients/services/clientsService';
@@ -13,6 +13,7 @@ import { createReceipt } from '../services/receiptsService';
 interface ReceiptDrawerProps {
   isOpen: boolean;
   preselectedPurchaseOrderId?: number | null;
+  processSheetItems?: ManufacturingItem[] | null;
   onClose: () => void;
   onCreated?: () => void | Promise<void>;
 }
@@ -31,7 +32,18 @@ interface LoadedOrderState {
   orderNumber: string;
 }
 
-function mapOrderItems(order: PurchaseOrder): ReceiptItem[] {
+function mapOrderItems(order: PurchaseOrder, processSheetItems: ManufacturingItem[] | null): ReceiptItem[] {
+  if (processSheetItems?.length) {
+    return processSheetItems.map((sheetItem) => {
+      const orderItem = (order.items ?? []).find((item) => item.productName === sheetItem.kamaniType);
+      return {
+        description: sheetItem.kamaniType,
+        quantity: Number(sheetItem.quantity),
+        unitPrice: Number(orderItem?.unitPrice ?? 0)
+      };
+    });
+  }
+
   return (order.items ?? []).map((item) => ({
     description: item.productName,
     quantity: Number(item.quantity),
@@ -57,6 +69,7 @@ function toCreateReceiptPayload(values: ReceiptFormValues): Record<string, unkno
 export default function ReceiptDrawer({
   isOpen,
   preselectedPurchaseOrderId = null,
+  processSheetItems = null,
   onClose,
   onCreated
 }: ReceiptDrawerProps) {
@@ -103,7 +116,7 @@ export default function ReceiptDrawer({
         form.setFieldsValue({
           purchaseOrderId: order.id,
           clientId: order.client.id,
-          lineItems: mapOrderItems(order)
+          lineItems: mapOrderItems(order, processSheetItems)
         });
         setLoadedOrder({ id: order.id, orderNumber: order.orderNumber });
       } catch (error) {
@@ -112,7 +125,7 @@ export default function ReceiptDrawer({
         setIsLoadingOrder(false);
       }
     },
-    [form, notification]
+    [form, notification, processSheetItems]
   );
 
   const handleClose = useCallback(() => {
