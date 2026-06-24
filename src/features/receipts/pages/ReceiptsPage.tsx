@@ -1,11 +1,11 @@
 import { DeleteOutlined, EditOutlined, PlusOutlined, PrinterOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Form, Input, InputNumber, Modal, Popconfirm, Space, Table, Tooltip, Typography } from 'antd';
+import { App, Button, Form, Input, InputNumber, Modal, Popconfirm, Space, Table, Tooltip } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import PageHeader from '../../../shared/components/PageHeader';
 import { useQueryErrorNotifications } from '../../../shared/hooks/useQueryErrorNotifications';
-import type { ReceiptListItem } from '../../../shared/types/domain';
+import type { ReceiptItem, ReceiptListItem, ReceiptPrint } from '../../../shared/types/domain';
 import { notifyApiError } from '../../../shared/utils/apiErrors';
 import { formatCurrency } from '../../../shared/utils/formatters';
 import { tableLocale } from '../../../shared/utils/tableLocale';
@@ -15,7 +15,12 @@ import { deleteReceipt, getReceipt, getReceiptPrint, listReceipts, updateReceipt
 interface ReceiptEditValues {
   issueDate: string;
   taxAmount: number;
+  carRegistrationNumber?: string;
   notes?: string;
+}
+
+function formatReceiptCurrency(value: number | string | null | undefined): string {
+  return `Rs ${Number(value ?? 0).toLocaleString('en-PK', { maximumFractionDigits: 2 })}`;
 }
 
 export default function ReceiptsPage() {
@@ -24,7 +29,7 @@ export default function ReceiptsPage() {
   const queryClient = useQueryClient();
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [editingReceiptId, setEditingReceiptId] = useState<number | null>(null);
-  const [printData, setPrintData] = useState<Record<string, unknown> | null>(null);
+  const [printData, setPrintData] = useState<ReceiptPrint | null>(null);
 
   const receiptsQuery = useQuery({ queryKey: ['receipts'], queryFn: () => listReceipts() });
   const receiptDetailQuery = useQuery({
@@ -39,6 +44,7 @@ export default function ReceiptsPage() {
       updateReceipt(editingReceiptId as number, {
         issueDate: values.issueDate,
         taxAmount: values.taxAmount,
+        carRegistrationNumber: values.carRegistrationNumber,
         notes: values.notes
       }),
     onSuccess: async () => {
@@ -46,6 +52,8 @@ export default function ReceiptsPage() {
       setEditingReceiptId(null);
       editForm.resetFields();
       await queryClient.invalidateQueries({ queryKey: ['receipts'] });
+      await queryClient.invalidateQueries({ queryKey: ['revenue'] });
+      await queryClient.invalidateQueries({ queryKey: ['revenue-summary'] });
     },
     onError: (error) => notifyApiError(notification, error)
   });
@@ -54,6 +62,8 @@ export default function ReceiptsPage() {
     onSuccess: async () => {
       message.success('Receipt deleted.');
       await queryClient.invalidateQueries({ queryKey: ['receipts'] });
+      await queryClient.invalidateQueries({ queryKey: ['revenue'] });
+      await queryClient.invalidateQueries({ queryKey: ['revenue-summary'] });
     },
     onError: (error) => notifyApiError(notification, error)
   });
@@ -71,6 +81,7 @@ export default function ReceiptsPage() {
     editForm.setFieldsValue({
       issueDate: receiptDetailQuery.data.issueDate,
       taxAmount: Number(receiptDetailQuery.data.taxAmount ?? 0),
+      carRegistrationNumber: receiptDetailQuery.data.carRegistrationNumber ?? undefined,
       notes: receiptDetailQuery.data.notes ?? undefined
     });
   }, [editForm, receiptDetailQuery.data]);
@@ -86,6 +97,8 @@ export default function ReceiptsPage() {
 
   const handleReceiptCreated = useCallback(async () => {
     await queryClient.invalidateQueries({ queryKey: ['receipts'] });
+    await queryClient.invalidateQueries({ queryKey: ['revenue'] });
+    await queryClient.invalidateQueries({ queryKey: ['revenue-summary'] });
   }, [queryClient]);
 
   const columns = useMemo<ColumnsType<ReceiptListItem>>(
@@ -109,7 +122,7 @@ export default function ReceiptsPage() {
               />
             </Tooltip>
             <Popconfirm
-              title={`Delete receipt ${record.receiptNumber}? This will not delete the linked revenue entry if one exists.`}
+              title={`Delete receipt ${record.receiptNumber}? Receipts linked to revenue must have the revenue entry removed first.`}
               onConfirm={() => deleteMutation.mutate(record.id)}
               okText="Yes, delete"
               cancelText="Cancel"
@@ -124,7 +137,7 @@ export default function ReceiptsPage() {
     [handleEdit, queryClient]
   );
 
-  const printedClient = printData?.client as { name?: string } | undefined;
+  const printedItems = printData?.items ?? [];
 
   return (
     <>
@@ -166,6 +179,9 @@ export default function ReceiptsPage() {
           <Form.Item name="taxAmount" label="Tax Amount" rules={[{ required: true }]}>
             <InputNumber min={0} precision={2} style={{ width: '100%' }} />
           </Form.Item>
+          <Form.Item name="carRegistrationNumber" label="Car Registration No.">
+            <Input placeholder="LES-7986" />
+          </Form.Item>
           <Form.Item name="notes" label="Notes">
             <Input.TextArea rows={3} />
           </Form.Item>
@@ -177,17 +193,102 @@ export default function ReceiptsPage() {
         title="Receipt Print View"
         open={Boolean(printData)}
         onCancel={() => setPrintData(null)}
+        width="auto"
+        centered
         footer={
           <Button className="no-print" onClick={() => window.print()}>
             Print
           </Button>
         }
       >
-        <Typography.Title level={3}>Auto World</Typography.Title>
-        <Typography.Paragraph>Lahore, Pakistan</Typography.Paragraph>
-        <Typography.Paragraph>Receipt #: {String(printData?.receiptNumber ?? '')}</Typography.Paragraph>
-        <Typography.Paragraph>Client: {printedClient?.name ?? '-'}</Typography.Paragraph>
-        <Typography.Paragraph>Total: {formatCurrency(printData?.totalAmount as number)}</Typography.Paragraph>
+        <section className="receipt-sheet">
+          <header className="receipt-letterhead">
+            <h1>AUTO WORLD</h1>
+            <div className="receipt-rule" />
+            <p>Manufacture of Automotive Components-Agricultural Parts.</p>
+            <p>Specialist in Spring Leaf Assy, Heat Treatment And General order Supplier.</p>
+            <div className="receipt-address-box">
+              Auto World Opp. Javaid Park, 1km Kala Khatai Road, Shahdara Lahore.
+              {' Mob: 03334292983'}
+            </div>
+            <h2>Digital Delivery Challan</h2>
+          </header>
+
+          <div className="receipt-meta">
+            <div className="receipt-field receipt-field-short">
+              <span>No.</span>
+              <strong>{printData?.receiptNumber ?? '-'}</strong>
+            </div>
+            <div className="receipt-field receipt-field-short">
+              <span>Date</span>
+              <strong>{printData?.issueDate ?? '-'}</strong>
+            </div>
+            <div className="receipt-field receipt-field-wide">
+              <span>M/S</span>
+              <strong>{printData?.client?.name ?? printData?.clientName ?? '-'}</strong>
+            </div>
+            <div className="receipt-field receipt-field-wide">
+              <span>Address</span>
+              <strong>{printData?.client?.address ?? '-'}</strong>
+            </div>
+            <div className="receipt-field receipt-field-wide">
+              <span>Purchase Order No.</span>
+              <strong>{printData?.purchaseOrderNumber ?? '-'}</strong>
+            </div>
+            <div className="receipt-field receipt-field-wide">
+              <span>Car Registration No.</span>
+              <strong>{printData?.carRegistrationNumber ?? '-'}</strong>
+            </div>
+          </div>
+
+          <table className="receipt-items-table">
+            <thead>
+              <tr>
+                <th className="receipt-serial-cell">S.No.</th>
+                <th>Particulars</th>
+                <th>Quantity</th>
+                <th>Price</th>
+                <th>Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              {printedItems.map((item: ReceiptItem, index: number) => (
+                <tr key={`${item.description}-${index}`}>
+                  <td className="receipt-serial-cell">{index + 1}</td>
+                  <td>{item.description}</td>
+                  <td>{Number(item.quantity).toLocaleString('en-PK')}</td>
+                  <td>{formatReceiptCurrency(item.unitPrice)}</td>
+                  <td>{formatReceiptCurrency(item.totalPrice ?? Number(item.quantity) * Number(item.unitPrice))}</td>
+                </tr>
+              ))}
+              {Array.from({ length: Math.max(0, 10 - printedItems.length) }).map((_, index) => (
+                <tr className="receipt-empty-row" key={`empty-${index}`}>
+                  <td className="receipt-serial-cell" />
+                  <td />
+                  <td />
+                  <td />
+                  <td />
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td colSpan={4}>Total</td>
+                <td>{formatReceiptCurrency(printData?.totalAmount)}</td>
+              </tr>
+            </tfoot>
+          </table>
+
+          <footer className="receipt-signatures">
+            <div>
+              <span>Received the above goods in good condition.</span>
+              <strong>Customer's Signature</strong>
+            </div>
+            <div>
+              <strong>Signature</strong>
+            </div>
+          </footer>
+        </section>
       </Modal>
     </>
   );

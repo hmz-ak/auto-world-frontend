@@ -18,9 +18,11 @@ import {
   listSalaryHistory,
   listWorkers,
   processAllSalaries,
+  processWorkerSalary,
   recordAdvance,
   updateWorker
 } from '../services/workersService';
+import type { SalaryPreview } from '../services/workersService';
 
 interface WorkerFormValues {
   name: string;
@@ -37,18 +39,32 @@ interface AdvanceFormValues {
   takenOn: string;
 }
 
+interface SingleSalaryFormValues {
+  paymentDate: string;
+  salaryAmount: number;
+}
+
 export default function WorkersPage() {
   const [workerForm] = Form.useForm<WorkerFormValues>();
   const [advanceForm] = Form.useForm<AdvanceFormValues>();
+  const [singleSalaryForm] = Form.useForm<SingleSalaryFormValues>();
   const { message, notification } = App.useApp();
   const queryClient = useQueryClient();
   const [editingWorker, setEditingWorker] = useState<Worker | null>(null);
   const [viewingWorker, setViewingWorker] = useState<Worker | null>(null);
   const [isWorkerModalOpen, setIsWorkerModalOpen] = useState(false);
   const [isAdvanceModalOpen, setIsAdvanceModalOpen] = useState(false);
+  const [isSingleSalaryModalOpen, setIsSingleSalaryModalOpen] = useState(false);
   const [isProcessModalOpen, setIsProcessModalOpen] = useState(false);
+  const [processingSalaryWorker, setProcessingSalaryWorker] = useState<SalaryPreview | null>(null);
   const isTodaySaturday = new Date().getDay() === 6;
   const paymentDate = isSaturday(new Date()) ? new Date() : nextSaturday(new Date());
+  const watchedSalaryAmount = Number(Form.useWatch('salaryAmount', singleSalaryForm) ?? 0);
+  const settlementPendingAdvance = Number(processingSalaryWorker?.pendingAdvance ?? viewingWorker?.pendingAdvance ?? 0);
+  const settlementSalaryAmount = Math.max(0, watchedSalaryAmount);
+  const settlementAdvanceDeducted = Math.min(settlementSalaryAmount, settlementPendingAdvance);
+  const settlementNetPaid = Math.max(0, settlementSalaryAmount - settlementAdvanceDeducted);
+  const settlementRemainingAdvance = Math.max(0, settlementPendingAdvance - settlementAdvanceDeducted);
   const processPaymentTooltip = isTodaySaturday
     ? 'Click to process all worker salaries for this week'
     : 'Salary payments can only be processed on Saturdays';
@@ -75,6 +91,7 @@ export default function WorkersPage() {
       workerForm.resetFields();
       await queryClient.invalidateQueries({ queryKey: ['workers'] });
       await queryClient.invalidateQueries({ queryKey: ['salary-preview'] });
+      await queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
     },
     onError: (error) => notifyApiError(notification, error)
   });
@@ -87,6 +104,7 @@ export default function WorkersPage() {
       await queryClient.invalidateQueries({ queryKey: ['workers'] });
       await queryClient.invalidateQueries({ queryKey: ['advances'] });
       await queryClient.invalidateQueries({ queryKey: ['salary-preview'] });
+      await queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
     },
     onError: (error) => notifyApiError(notification, error)
   });
@@ -96,6 +114,7 @@ export default function WorkersPage() {
       message.success('Worker deactivated.');
       await queryClient.invalidateQueries({ queryKey: ['workers'] });
       await queryClient.invalidateQueries({ queryKey: ['salary-preview'] });
+      await queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
     },
     onError: (error) => notifyApiError(notification, error)
   });
@@ -109,6 +128,34 @@ export default function WorkersPage() {
       setIsProcessModalOpen(false);
       await queryClient.invalidateQueries({ queryKey: ['workers'] });
       await queryClient.invalidateQueries({ queryKey: ['salary-preview'] });
+      await queryClient.invalidateQueries({ queryKey: ['expenses'] });
+      await queryClient.invalidateQueries({ queryKey: ['expenses-summary'] });
+      await queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
+      await queryClient.invalidateQueries({ queryKey: ['monthly-series'] });
+    },
+    onError: (error) => notifyApiError(notification, error)
+  });
+  const singleSalaryMutation = useMutation({
+    mutationFn: (values: SingleSalaryFormValues) =>
+      processWorkerSalary(processingSalaryWorker?.workerId ?? viewingWorker?.id ?? 0, {
+        paymentDate: values.paymentDate,
+        grossAmount: values.salaryAmount
+      }),
+    onSuccess: async (result) => {
+      notification.success({
+        message: 'Salary payment processed',
+        description: `${processingSalaryWorker?.workerName ?? viewingWorker?.name ?? 'Worker'} paid ${formatCurrency(result.totalNetPaid)} on ${result.paymentDate}. Advance deducted ${formatCurrency(result.totalAdvanceDeducted)}.`
+      });
+      setIsSingleSalaryModalOpen(false);
+      setProcessingSalaryWorker(null);
+      singleSalaryForm.resetFields();
+      await queryClient.invalidateQueries({ queryKey: ['workers'] });
+      await queryClient.invalidateQueries({ queryKey: ['salary-preview'] });
+      await queryClient.invalidateQueries({ queryKey: ['salary-history'] });
+      await queryClient.invalidateQueries({ queryKey: ['expenses'] });
+      await queryClient.invalidateQueries({ queryKey: ['expenses-summary'] });
+      await queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
+      await queryClient.invalidateQueries({ queryKey: ['monthly-series'] });
     },
     onError: (error) => notifyApiError(notification, error)
   });
@@ -164,6 +211,32 @@ export default function WorkersPage() {
 
   const handleProcessAll = () => setIsProcessModalOpen(true);
 
+  const handleOpenSingleSalaryModal = (salaryWorker?: SalaryPreview) => {
+    const workerPreview = salaryWorker ?? (viewingWorker ? {
+      workerId: viewingWorker.id,
+      workerName: viewingWorker.name,
+      weeklySalary: Number(viewingWorker.weeklySalary),
+      pendingAdvance: Number(viewingWorker.pendingAdvance),
+      netPayment: Math.max(0, Number(viewingWorker.weeklySalary) - Number(viewingWorker.pendingAdvance)),
+      isProcessedForWeek: false
+    } : null);
+    if (!workerPreview) {
+      return;
+    }
+    setProcessingSalaryWorker(workerPreview);
+    singleSalaryForm.setFieldsValue({
+      paymentDate: salaryWorker ? (previewQuery.data?.paymentDate ?? format(paymentDate, 'yyyy-MM-dd')) : format(new Date(), 'yyyy-MM-dd'),
+      salaryAmount: workerPreview.weeklySalary
+    });
+    setIsSingleSalaryModalOpen(true);
+  };
+
+  const handleCloseSingleSalaryModal = () => {
+    setIsSingleSalaryModalOpen(false);
+    setProcessingSalaryWorker(null);
+    singleSalaryForm.resetFields();
+  };
+
   return (
     <>
       <PageHeader title="Workers & Salaries" />
@@ -191,7 +264,19 @@ export default function WorkersPage() {
                     { title: 'Worker Name', dataIndex: 'workerName' },
                     { title: 'Weekly Salary', render: (_, record) => formatCurrency(record.weeklySalary) },
                     { title: 'Pending Advance', render: (_, record) => formatCurrency(record.pendingAdvance) },
-                    { title: 'Net Payment', render: (_, record) => formatCurrency(record.netPayment) }
+                    { title: 'Net Payment', render: (_, record) => formatCurrency(record.netPayment) },
+                    {
+                      title: 'Actions',
+                      render: (_, record: SalaryPreview) => (
+                        <Button
+                          type="primary"
+                          disabled={record.isProcessedForWeek}
+                          onClick={() => handleOpenSingleSalaryModal(record)}
+                        >
+                          {record.isProcessedForWeek ? 'Processed' : 'Process Salary'}
+                        </Button>
+                      )
+                    }
                   ]}
                   loading={previewQuery.isLoading}
                   pagination={false}
@@ -226,7 +311,10 @@ export default function WorkersPage() {
       </Modal>
       <Drawer title="Worker Details" open={Boolean(viewingWorker)} onClose={() => setViewingWorker(null)} width={720}>
         <Typography.Title level={4}>{viewingWorker?.name}</Typography.Title>
-        <Button type="primary" onClick={() => setIsAdvanceModalOpen(true)}>Record Advance (Peshgi)</Button>
+        <Space wrap>
+          <Button type="primary" onClick={() => setIsAdvanceModalOpen(true)}>Record Advance (Peshgi)</Button>
+          <Button onClick={() => handleOpenSingleSalaryModal()}>Process Salary</Button>
+        </Space>
         {advancesQuery.isLoading || salaryHistoryQuery.isLoading ? (
           <Skeleton active paragraph={{ rows: 4 }} />
         ) : (
@@ -251,6 +339,31 @@ export default function WorkersPage() {
           <Form.Item name="amount" label="Amount" rules={[{ required: true }]}><InputNumber min={1} precision={2} style={{ width: '100%' }} /></Form.Item>
           <Form.Item name="takenOn" label="Taken On" rules={[{ required: true }]}><Input type="date" /></Form.Item>
           <Form.Item name="reason" label="Reason"><Input.TextArea rows={3} /></Form.Item>
+        </Form>
+      </Modal>
+      <Modal
+        title={`Process salary${processingSalaryWorker ? ` for ${processingSalaryWorker.workerName}` : viewingWorker ? ` for ${viewingWorker.name}` : ''}`}
+        open={isSingleSalaryModalOpen}
+        onCancel={handleCloseSingleSalaryModal}
+        onOk={() => singleSalaryForm.submit()}
+        okText="Process Salary"
+        confirmLoading={singleSalaryMutation.isPending}
+      >
+        <Form form={singleSalaryForm} layout="vertical" onFinish={(values) => singleSalaryMutation.mutate(values)}>
+          <Form.Item name="paymentDate" label="Payment Date" rules={[{ required: true }]}>
+            <Input type="date" />
+          </Form.Item>
+          <Form.Item name="salaryAmount" label="Salary Amount" rules={[{ required: true }]}>
+            <InputNumber min={1} precision={2} style={{ width: '100%' }} />
+          </Form.Item>
+          <Space direction="vertical" size={4} style={{ width: '100%' }}>
+            <Typography.Text strong>Final Settlement</Typography.Text>
+            <Typography.Text>Salary to process: {formatCurrency(settlementSalaryAmount)}</Typography.Text>
+            <Typography.Text>Pending advance: {formatCurrency(settlementPendingAdvance)}</Typography.Text>
+            <Typography.Text>Advance deducted: {formatCurrency(settlementAdvanceDeducted)}</Typography.Text>
+            <Typography.Text>Net payment: {formatCurrency(settlementNetPaid)}</Typography.Text>
+            <Typography.Text>Remaining advance: {formatCurrency(settlementRemainingAdvance)}</Typography.Text>
+          </Space>
         </Form>
       </Modal>
       <Modal

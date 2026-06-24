@@ -85,16 +85,269 @@ body {
   padding: 32px 0;
 }
 
+.ant-modal.print-modal {
+  width: fit-content !important;
+  max-width: calc(100vw - 48px);
+  margin-left: auto;
+  margin-right: auto;
+}
+
 .print-modal .ant-modal-body {
+  background: #f5f5f5;
+  padding: 16px;
+  max-height: calc(100vh - 140px);
+  overflow: auto;
+}
+
+.print-modal .ant-modal-content {
+  width: fit-content;
+  max-width: calc(100vw - 48px);
+  margin: 0 auto;
+}
+
+.receipt-sheet {
+  width: 210mm;
+  box-sizing: border-box;
   background: #fff;
+  color: #164f80;
+  padding: 8mm 10mm;
+  display: flex;
+  flex-direction: column;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 13px;
+  line-height: 1.18;
+}
+
+.receipt-letterhead {
+  text-align: center;
+}
+
+.receipt-letterhead h1 {
+  margin: 0 0 10px;
+  color: #2b86bf;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 58px;
+  font-style: italic;
+  font-weight: 900;
+  line-height: 0.9;
+  text-shadow: 1px 2px 0 rgba(22, 79, 128, 0.2);
+}
+
+.receipt-rule {
+  border-top: 2px solid #164f80;
+  border-bottom: 1px solid #164f80;
+  height: 3px;
+  margin: 2px 18mm 12px;
+}
+
+.receipt-letterhead p {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.receipt-address-box {
+  display: inline-block;
+  min-width: 150mm;
+  margin-top: 5px;
+  margin-bottom: 5px;
+  padding: 3px 8px;
+  border: 2px solid #2b86bf;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.receipt-letterhead h2 {
+  display: inline-block;
+  margin: 8px 0 12px;
+  color: #2b86bf;
+  font-size: 15px;
+  font-weight: 700;
+  border-bottom: 1px solid #164f80;
+}
+
+.receipt-meta {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 12mm;
+  row-gap: 7px;
+  margin-bottom: 10px;
+}
+
+.receipt-field {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  min-height: 23px;
+}
+
+.receipt-field span {
+  flex: 0 0 auto;
+  font-weight: 700;
+}
+
+.receipt-field strong {
+  flex: 1 1 auto;
+  min-height: 18px;
+  color: #111;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 15px;
+  font-weight: 600;
+  border-bottom: 1px solid #2b86bf;
+  padding: 0 6px 1px;
+}
+
+.receipt-field-wide {
+  grid-column: 1 / -1;
+}
+
+.receipt-items-table {
+  width: 100%;
+  border-collapse: collapse;
+  color: #164f80;
+  table-layout: fixed;
+  flex: 0 0 auto;
+}
+
+.receipt-items-table th,
+.receipt-items-table td {
+  border: 1px solid #2b86bf;
+  padding: 5px 8px;
+  vertical-align: top;
+}
+
+.receipt-items-table th {
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 14px;
+  letter-spacing: 0;
+  text-transform: uppercase;
+}
+
+.receipt-items-table td {
+  height: 31px;
+  color: #111;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 13px;
+}
+
+.receipt-items-table th:nth-child(2),
+.receipt-items-table td:nth-child(2) {
+  width: 45%;
+}
+
+.receipt-items-table th:nth-child(3),
+.receipt-items-table td:nth-child(3),
+.receipt-items-table th:nth-child(4),
+.receipt-items-table td:nth-child(4),
+.receipt-items-table th:nth-child(5),
+.receipt-items-table td:nth-child(5) {
+  text-align: right;
+}
+
+.receipt-serial-cell {
+  width: 16mm;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.receipt-empty-row td {
+  height: 36px;
+}
+
+.receipt-items-table tfoot td {
+  height: auto;
+  color: #111;
+  font-weight: 700;
+}
+
+.receipt-items-table tfoot td:first-child {
+  text-align: right;
+  color: #164f80;
+}
+
+.receipt-signatures {
+  display: grid;
+  grid-template-columns: 1fr 46mm;
+  gap: 16mm;
+  margin-top: 8mm;
+  color: #164f80;
+  flex: 0 0 auto;
+}
+
+.receipt-signatures div {
+  min-height: 12mm;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  border-bottom: 1px solid #2b86bf;
+}
+
+.receipt-signatures span {
+  margin-bottom: auto;
+}
+
+.receipt-signatures strong {
+  margin-top: 10mm;
+  font-size: 14px;
 }
 
 @media print {
+  @page {
+    size: A4;
+    margin: 0;
+  }
+
   .ant-layout-sider,
   .app-header,
+  .ant-modal-mask,
+  .ant-modal-header,
   .ant-modal-footer,
+  .ant-modal-close,
   .no-print {
     display: none;
+  }
+
+  html,
+  body,
+  #root {
+    width: auto;
+    min-height: auto;
+    margin: 0;
+    background: #fff;
+  }
+
+  body * {
+    visibility: hidden;
+  }
+
+  .print-modal,
+  .print-modal * {
+    visibility: visible;
+  }
+
+  .ant-modal.print-modal,
+  .print-modal {
+    top: 0 !important;
+    padding: 0 !important;
+    margin-top: 0 !important;
+    transform: none !important;
+  }
+
+  .print-modal .ant-modal,
+  .print-modal .ant-modal-content,
+  .print-modal .ant-modal-body {
+    width: 100%;
+    max-width: 100%;
+    margin: 0;
+    padding: 0;
+    box-shadow: none;
+    background: #fff;
+  }
+
+  .receipt-sheet {
+    width: 100%;
+    padding: 2mm 3mm;
+    margin: 0;
   }
 
   .app-content {

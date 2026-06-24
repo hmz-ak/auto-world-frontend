@@ -1,6 +1,6 @@
 import { API } from '../../../config/api';
 import { requestData, requestPage } from '../../../shared/services/apiClient';
-import { Receipt, ReceiptListItem } from '../../../shared/types/domain';
+import { Receipt, ReceiptListItem, ReceiptPrint } from '../../../shared/types/domain';
 
 export function listReceipts(params: Record<string, unknown> = {}) {
   return requestPage<ReceiptListItem>({ url: API.RECEIPTS.LIST, method: 'GET', params });
@@ -23,5 +23,5 @@ export function deleteReceipt(id: number) {
 }
 
 export function getReceiptPrint(id: number) {
-  return requestData<Record<string, unknown>>({ url: API.RECEIPTS.PRINT(id), method: 'GET' });
+  return requestData<ReceiptPrint>({ url: API.RECEIPTS.PRINT(id), method: 'GET' });
 }

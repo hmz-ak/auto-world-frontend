@@ -8,6 +8,7 @@ export interface SalaryPreview {
   weeklySalary: number;
   pendingAdvance: number;
   netPayment: number;
+  isProcessedForWeek: boolean;
 }
 
 export interface SalaryPreviewResponse {
@@ -69,5 +70,13 @@ export function processAllSalaries(force = false) {
     url: API.WORKERS.PROCESS_ALL,
     method: 'POST',
     data: { force }
+  });
+}
+
+export function processWorkerSalary(id: number, data: { paymentDate: string; grossAmount: number }) {
+  return requestData<SalaryProcessResult>({
+    url: API.WORKERS.PAY_ONE(id),
+    method: 'POST',
+    data: { force: true, ...data }
   });
 }

@@ -90,10 +90,17 @@ export interface Receipt {
   subtotal: number;
   taxAmount: number;
   totalAmount: number;
+  carRegistrationNumber?: string | null;
   notes?: string | null;
   items?: ReceiptItem[];
   createdAt?: string;
   updatedAt?: string;
+}
+
+export interface ReceiptPrint extends Receipt {
+  companyName: string;
+  companyAddress: string;
+  companyPhone: string;
 }
 
 export interface ReceiptListItem {

@@ -12,6 +12,7 @@ vi.mock('./services/workersService', () => ({
   listSalaryHistory: vi.fn(),
   listWorkers: vi.fn(),
   processAllSalaries: vi.fn(),
+  processWorkerSalary: vi.fn(),
   recordAdvance: vi.fn(),
   updateWorker: vi.fn()
 }));

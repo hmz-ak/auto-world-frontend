@@ -13,20 +13,20 @@ export const RAW_MATERIAL_SIZE_LABELS: Record<string, string> = {
 
 export const KAMANI_TYPES_BY_CLIENT: Record<string, Array<{ kamaniType: string; weightKg: number }>> = {
   'New Asia': [
-    { kamaniType: '4L', weightKg: 7.3 },
-    { kamaniType: '5L', weightKg: 8.5 },
-    { kamaniType: '7L', weightKg: 11.3 },
-    { kamaniType: 'KPK 5L', weightKg: 8.3 },
-    { kamaniType: 'Loader 5L', weightKg: 14.2 },
-    { kamaniType: 'Loader 6L', weightKg: 16 },
-    { kamaniType: 'Loader 7L', weightKg: 17 }
+    { kamaniType: 'Spring Leaf 4L', weightKg: 7.3 },
+    { kamaniType: 'Spring Leaf 5L', weightKg: 8.5 },
+    { kamaniType: 'Spring Leaf 7L', weightKg: 11.3 },
+    { kamaniType: 'Spring Leaf KPK 5L', weightKg: 8.3 },
+    { kamaniType: 'Spring Leaf Loader 5L', weightKg: 14.2 },
+    { kamaniType: 'Spring Leaf Loader 6L', weightKg: 16 },
+    { kamaniType: 'Spring Leaf Loader 7L', weightKg: 17 }
   ],
   'Pak Star': [
-    { kamaniType: '4L', weightKg: 6.8 },
-    { kamaniType: '5L', weightKg: 8.3 },
-    { kamaniType: '6L', weightKg: 9.4 },
-    { kamaniType: '7L', weightKg: 13.3 },
-    { kamaniType: '8L Loader', weightKg: 14.2 }
+    { kamaniType: 'Spring Leaf 4L', weightKg: 6.8 },
+    { kamaniType: 'Spring Leaf 5L', weightKg: 8.3 },
+    { kamaniType: 'Spring Leaf 6L', weightKg: 9.4 },
+    { kamaniType: 'Spring Leaf 7L', weightKg: 13.3 },
+    { kamaniType: 'Spring Leaf Loader 8L', weightKg: 14.2 }
   ]
 };
 export const ORDER_STATUSES = ['PENDING', 'IN_PRODUCTION', 'COMPLETED', 'CANCELLED'] as const;

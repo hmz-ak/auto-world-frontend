@@ -63,6 +63,10 @@ export default function InventoryPage() {
       form.resetFields();
       await queryClient.invalidateQueries({ queryKey: ['inventory'] });
       await queryClient.invalidateQueries({ queryKey: ['inventory-summary'] });
+      if (!editingItem) {
+        await queryClient.invalidateQueries({ queryKey: ['expenses'] });
+        await queryClient.invalidateQueries({ queryKey: ['expenses-summary'] });
+      }
     },
     onError: (error) => notifyApiError(notification, error)
   });

@@ -24,6 +24,7 @@ interface ReceiptFormValues {
   purchaseOrderId?: number;
   issueDate?: string;
   taxAmount?: number;
+  carRegistrationNumber?: string;
   notes?: string;
   lineItems?: ReceiptItem[];
 }
@@ -58,6 +59,7 @@ function toCreateReceiptPayload(values: ReceiptFormValues): Record<string, unkno
     purchaseOrderId: values.purchaseOrderId,
     issueDate: values.issueDate,
     taxAmount: values.taxAmount,
+    carRegistrationNumber: values.carRegistrationNumber,
     notes: values.notes,
     lineItems: (values.lineItems ?? []).map((item) => ({
       description: item.description,
@@ -111,6 +113,8 @@ export default function ReceiptDrawer({
       form.resetFields();
       setLoadedOrder(null);
       await queryClient.invalidateQueries({ queryKey: ['receipts'] });
+      await queryClient.invalidateQueries({ queryKey: ['revenue'] });
+      await queryClient.invalidateQueries({ queryKey: ['revenue-summary'] });
       await onCreated?.();
       onClose();
     },
@@ -218,6 +222,9 @@ export default function ReceiptDrawer({
         </Form.Item>
         <Form.Item name="taxAmount" label="Tax">
           <InputNumber min={0} precision={2} style={{ width: '100%' }} />
+        </Form.Item>
+        <Form.Item name="carRegistrationNumber" label="Car Registration No.">
+          <Input placeholder="LES-7986" />
         </Form.Item>
         <Form.Item name="notes" label="Notes">
           <Input.TextArea rows={2} />
