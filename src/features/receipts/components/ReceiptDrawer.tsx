@@ -1,7 +1,8 @@
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Drawer, Form, Input, InputNumber, Select, Space, Typography } from 'antd';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { KAMANI_TYPES_BY_CLIENT } from '../../../shared/constants/appConstants';
 import { useQueryErrorNotifications } from '../../../shared/hooks/useQueryErrorNotifications';
 import type { ManufacturingItem, PurchaseOrder, ReceiptItem } from '../../../shared/types/domain';
 import { notifyApiError } from '../../../shared/utils/apiErrors';
@@ -78,16 +79,30 @@ export default function ReceiptDrawer({
   const queryClient = useQueryClient();
   const [loadedOrder, setLoadedOrder] = useState<LoadedOrderState | null>(null);
   const [isLoadingOrder, setIsLoadingOrder] = useState(false);
+  const watchedReceiptClientId = Form.useWatch('clientId', form);
 
   const clientsQuery = useQuery({
     queryKey: ['clients'],
     queryFn: () => listClients({ isActive: true, limit: 100 })
   });
   const purchaseOrdersQuery = useQuery({
-    queryKey: ['purchase-orders', 'receipt-options'],
-    queryFn: () => listPurchaseOrders({ limit: 100 })
+    queryKey: ['purchase-orders', 'receipt-options', watchedReceiptClientId],
+    queryFn: () => listPurchaseOrders({ limit: 100, clientId: watchedReceiptClientId })
   });
   useQueryErrorNotifications(notification, [clientsQuery, purchaseOrdersQuery]);
+  const clientById = useMemo(
+    () => new Map((clientsQuery.data?.data ?? []).map((client) => [client.id, client])),
+    [clientsQuery.data?.data]
+  );
+  const selectedReceiptClientName = watchedReceiptClientId ? clientById.get(watchedReceiptClientId)?.name : undefined;
+  const kamaniProductOptions = useMemo(
+    () =>
+      (KAMANI_TYPES_BY_CLIENT[selectedReceiptClientName ?? ''] ?? []).map((item) => ({
+        value: item.kamaniType,
+        label: `${item.kamaniType} (${item.weightKg} kg)`
+      })),
+    [selectedReceiptClientName]
+  );
 
   const createMutation = useMutation({
     mutationFn: (values: ReceiptFormValues) => createReceipt(toCreateReceiptPayload(values)),
@@ -127,6 +142,15 @@ export default function ReceiptDrawer({
     },
     [form, notification, processSheetItems]
   );
+
+  const handleClientChange = useCallback(() => {
+    const currentLineItems = (form.getFieldValue('lineItems') ?? [{}]) as ReceiptItem[];
+    setLoadedOrder(null);
+    form.setFieldsValue({
+      purchaseOrderId: undefined,
+      lineItems: currentLineItems.map((item) => ({ ...item, description: undefined }))
+    });
+  }, [form]);
 
   const handleClose = useCallback(() => {
     form.resetFields();
@@ -172,6 +196,8 @@ export default function ReceiptDrawer({
               value: client.id,
               label: client.name
             }))}
+            loading={clientsQuery.isLoading}
+            onChange={handleClientChange}
           />
         </Form.Item>
 
@@ -216,7 +242,14 @@ export default function ReceiptDrawer({
                     name={[name, 'description']}
                     rules={[{ required: true, message: 'Description is required' }]}
                   >
-                    <Input placeholder="Description" />
+                    <Select
+                      disabled={!selectedReceiptClientName || kamaniProductOptions.length === 0}
+                      placeholder={selectedReceiptClientName ? 'Kamani Type' : 'Select client first'}
+                      showSearch
+                      optionFilterProp="label"
+                      style={{ width: 260 }}
+                      options={kamaniProductOptions}
+                    />
                   </Form.Item>
                   <Form.Item
                     {...restField}
