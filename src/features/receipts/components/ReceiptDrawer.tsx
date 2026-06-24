@@ -205,14 +205,15 @@ export default function ReceiptDrawer({
           />
         </Form.Item>
 
-        <Form.Item name="purchaseOrderId" label="Link to Purchase Order">
+        <Form.Item name="purchaseOrderId" label="Link to Purchase Order" rules={[{ required: true }]}>
           <Select
-            allowClear
             loading={purchaseOrdersQuery.isLoading || isLoadingOrder}
-            options={(purchaseOrdersQuery.data?.data ?? []).map((order) => ({
-              value: order.id,
-              label: `${order.orderNumber} - ${order.clientName}`
-            }))}
+            options={(purchaseOrdersQuery.data?.data ?? [])
+              .filter((order) => order.status === 'COMPLETED')
+              .map((order) => ({
+                value: order.id,
+                label: `${order.orderNumber} - ${order.clientName}`
+              }))}
             onChange={handlePurchaseOrderChange}
           />
         </Form.Item>

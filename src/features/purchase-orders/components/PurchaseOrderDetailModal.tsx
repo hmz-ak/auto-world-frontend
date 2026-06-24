@@ -79,6 +79,7 @@ export default function PurchaseOrderDetailModal({
     ],
     []
   );
+  const canGenerateReceipt = order?.status === 'COMPLETED';
 
   return (
     <>
@@ -91,7 +92,7 @@ export default function PurchaseOrderDetailModal({
         footer={
           <Flex justify="space-between" style={{ width: '100%' }}>
             <Button onClick={onClose}>Close</Button>
-            <Button type="primary" disabled={!order} onClick={() => order && onGenerateReceipt(order.id)}>
+            <Button type="primary" disabled={!order || !canGenerateReceipt} onClick={() => order && onGenerateReceipt(order.id)}>
               Generate Receipt from this Order
             </Button>
           </Flex>

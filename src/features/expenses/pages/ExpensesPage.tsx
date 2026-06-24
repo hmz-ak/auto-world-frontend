@@ -6,12 +6,12 @@ import { endOfMonth, startOfMonth } from 'date-fns';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useMemo, useState } from 'react';
 import PageHeader from '../../../shared/components/PageHeader';
-import { EXPENSE_CATEGORIES } from '../../../shared/constants/appConstants';
+import { EXPENSE_CATEGORIES, INVENTORY_SUB_CATEGORIES_BY_CATEGORY, INVENTORY_SUB_CATEGORY_LABELS } from '../../../shared/constants/appConstants';
 import { EXPENSE_CATEGORY_COLORS } from '../../../shared/constants/expense-colors';
 import { useQueryErrorNotifications } from '../../../shared/hooks/useQueryErrorNotifications';
 import type { Expense } from '../../../shared/types/domain';
 import { notifyApiError } from '../../../shared/utils/apiErrors';
-import { formatCurrency } from '../../../shared/utils/formatters';
+import { formatCurrency, formatEnumLabel } from '../../../shared/utils/formatters';
 import { tableLocale } from '../../../shared/utils/tableLocale';
 import { createExpense, deleteExpense, getExpensesSummary, listExpenses, updateExpense } from '../services/expensesService';
 
@@ -22,6 +22,7 @@ type DateRange = [Dayjs, Dayjs];
 interface ExpenseFormValues {
   expenseDate?: Dayjs;
   category: string;
+  subCategory?: string;
   description: string;
   amount: number;
   notes?: string;
@@ -41,6 +42,7 @@ function toApiRange(range: DateRange) {
 function toExpensePayload(values: ExpenseFormValues): Record<string, unknown> {
   return {
     ...values,
+    subCategory: values.category === 'RAW_MATERIAL' ? values.subCategory : undefined,
     expenseDate: values.expenseDate?.format('YYYY-MM-DD')
   };
 }
@@ -53,6 +55,8 @@ export default function ExpensesPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [category, setCategory] = useState<string | undefined>();
   const [dateRange, setDateRange] = useState<DateRange>(() => getDefaultDateRange());
+  const watchedCategory = Form.useWatch('category', form);
+  const rawMaterialSubCategoryOptions = INVENTORY_SUB_CATEGORIES_BY_CATEGORY.RAW_MATERIAL;
   const apiRange = useMemo(() => toApiRange(dateRange), [dateRange]);
   const expenseParams = useMemo(() => ({ ...apiRange, category }), [apiRange, category]);
 
@@ -110,6 +114,7 @@ export default function ExpensesPage() {
       ...expense,
       amount: Number(expense.amount),
       expenseDate: dayjs(expense.expenseDate),
+      subCategory: expense.subCategory ?? undefined,
       notes: expense.notes ?? undefined
     });
     setIsModalOpen(true);
@@ -118,7 +123,8 @@ export default function ExpensesPage() {
   const columns = useMemo<ColumnsType<Expense>>(
     () => [
       { title: 'Date', dataIndex: 'expenseDate' },
-      { title: 'Category', render: (_, record) => <Tag color={EXPENSE_CATEGORY_COLORS[record.category] ?? 'default'}>{record.category}</Tag> },
+      { title: 'Category', render: (_, record) => <Tag color={EXPENSE_CATEGORY_COLORS[record.category] ?? 'default'}>{formatEnumLabel(record.category)}</Tag> },
+      { title: 'Type', render: (_, record) => record.subCategory ? INVENTORY_SUB_CATEGORY_LABELS[record.subCategory] ?? formatEnumLabel(record.subCategory) : '-' },
       { title: 'Description', dataIndex: 'description' },
       { title: 'Amount', render: (_, record) => formatCurrency(record.amount) },
       { title: 'Notes', dataIndex: 'notes' },
@@ -147,7 +153,7 @@ export default function ExpensesPage() {
     <>
       <PageHeader title="Expenses" actions={<Button type="primary" icon={<PlusOutlined />} onClick={handleAdd}>Add Expense</Button>} />
       <Space className="filter-row" wrap>
-        <Select allowClear placeholder="Category" style={{ width: 220 }} options={EXPENSE_CATEGORIES.map((value) => ({ value, label: value }))} onChange={setCategory} />
+        <Select allowClear placeholder="Category" style={{ width: 220 }} options={EXPENSE_CATEGORIES.map((value) => ({ value, label: formatEnumLabel(value) }))} onChange={setCategory} />
         <RangePicker allowClear value={dateRange} onChange={handleRangeChange} />
       </Space>
       <Card className="filter-row">
@@ -155,7 +161,7 @@ export default function ExpensesPage() {
           <Typography.Title level={4} style={{ margin: 0 }}>Total Expenses: {formatCurrency(summaryQuery.data?.totalExpenses)}</Typography.Title>
           <Space wrap>
             {(summaryQuery.data?.byCategory ?? []).map((row) => (
-              <Tag key={row.category} color={EXPENSE_CATEGORY_COLORS[row.category] ?? 'default'}>{row.category}: {formatCurrency(row.total)}</Tag>
+              <Tag key={row.category} color={EXPENSE_CATEGORY_COLORS[row.category] ?? 'default'}>{formatEnumLabel(row.category)}: {formatCurrency(row.total)}</Tag>
             ))}
           </Space>
         </Space>
@@ -164,7 +170,21 @@ export default function ExpensesPage() {
       <Modal title={editingExpense ? 'Edit Expense' : 'Add Expense'} open={isModalOpen} onCancel={() => setIsModalOpen(false)} onOk={() => form.submit()} confirmLoading={saveMutation.isPending}>
         <Form form={form} layout="vertical" onFinish={(values) => saveMutation.mutate(values)}>
           <Form.Item name="expenseDate" label="Expense Date" rules={[{ required: true }]}><DatePicker style={{ width: '100%' }} /></Form.Item>
-          <Form.Item name="category" label="Category" rules={[{ required: true }]}><Select options={EXPENSE_CATEGORIES.map((value) => ({ value, label: value }))} /></Form.Item>
+          <Form.Item name="category" label="Category" rules={[{ required: true }]}>
+            <Select
+              options={EXPENSE_CATEGORIES.map((value) => ({ value, label: formatEnumLabel(value) }))}
+              onChange={(value) => {
+                if (value !== 'RAW_MATERIAL') {
+                  form.setFieldValue('subCategory', undefined);
+                }
+              }}
+            />
+          </Form.Item>
+          {watchedCategory === 'RAW_MATERIAL' && (
+            <Form.Item name="subCategory" label="Raw Material Type" rules={[{ required: true }]}>
+              <Select options={rawMaterialSubCategoryOptions.map((value) => ({ value, label: INVENTORY_SUB_CATEGORY_LABELS[value] ?? formatEnumLabel(value) }))} />
+            </Form.Item>
+          )}
           <Form.Item name="description" label="Description" rules={[{ required: true }]}><Input /></Form.Item>
           <Form.Item name="amount" label="Amount" rules={[{ required: true }]}><InputNumber min={0} precision={2} style={{ width: '100%' }} /></Form.Item>
           <Form.Item name="notes" label="Notes"><Input.TextArea rows={3} /></Form.Item>

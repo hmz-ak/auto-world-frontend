@@ -19,9 +19,12 @@ const pageMeta = { page: 1, limit: 20, total: 0, totalPages: 0 };
 function createInventoryItem(overrides: Partial<InventoryItem> = {}): InventoryItem {
   return {
     id: 1,
-    name: 'Steel Patti',
+    displayName: 'SUP9 Spring steel flat bar / patti 50 x 6',
     category: 'RAW_MATERIAL',
     unit: 'KG',
+    subCategory: 'SPRING_STEEL_FLAT_BAR',
+    rawMaterialSize: '50_X_6',
+    rawMaterialGrade: 'SUP9',
     totalQuantity: 100,
     availableQuantity: 75,
     consumedQuantity: 25,
@@ -36,6 +39,8 @@ function mockSummary() {
   vi.mocked(inventoryService.getInventorySummary).mockResolvedValue({
     totalItems: 3,
     totalInventoryValue: 37500,
+    remainingMaterialValue: 37500,
+    consumedMaterialValue: 12500,
     lowStockCount: 1,
     outOfStockCount: 1
   });
@@ -65,8 +70,8 @@ describe('InventoryPage', () => {
 
     renderWithProviders(<InventoryPage />);
 
-    expect(await screen.findByText('Steel Patti')).toBeInTheDocument();
-    expect(screen.getByText('RAW_MATERIAL')).toBeInTheDocument();
+    expect(await screen.findByText('Spring steel flat bar / patti')).toBeInTheDocument();
+    expect(screen.getByText('Raw Material')).toBeInTheDocument();
   });
 
   it('should show an empty state when inventory list is empty', async () => {
@@ -87,24 +92,24 @@ describe('InventoryPage', () => {
     await user.click(screen.getByRole('button', { name: /add item/i }));
 
     expect(await screen.findByRole('dialog')).toHaveTextContent('Add Item');
-    expect(screen.getByLabelText(/name/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/category/i)).toBeInTheDocument();
   });
 
   it('should render the correct status badge colour for inventory statuses', async () => {
     vi.mocked(inventoryService.listInventory).mockResolvedValue({
       data: [
-        createInventoryItem({ id: 1, name: 'Available Item', status: 'AVAILABLE' }),
-        createInventoryItem({ id: 2, name: 'Low Item', status: 'LOW_STOCK' }),
-        createInventoryItem({ id: 3, name: 'Empty Item', status: 'OUT_OF_STOCK' })
+        createInventoryItem({ id: 1, status: 'AVAILABLE' }),
+        createInventoryItem({ id: 2, status: 'LOW_STOCK' }),
+        createInventoryItem({ id: 3, status: 'OUT_OF_STOCK' })
       ],
       meta: { ...pageMeta, total: 3, totalPages: 1 }
     });
 
     const { container } = renderWithProviders(<InventoryPage />);
 
-    expect(await screen.findByText('AVAILABLE')).toBeInTheDocument();
-    expect(screen.getByText('LOW STOCK')).toBeInTheDocument();
-    expect(screen.getByText('OUT OF STOCK')).toBeInTheDocument();
+    expect(await screen.findByText('Available')).toBeInTheDocument();
+    expect(screen.getByText('Low Stock')).toBeInTheDocument();
+    expect(screen.getByText('Out Of Stock')).toBeInTheDocument();
 
     await waitFor(() => {
       const dots = Array.from(container.querySelectorAll<HTMLElement>('.ant-badge-status-dot'));

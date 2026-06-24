@@ -10,15 +10,19 @@ export interface Client {
 
 export interface InventoryItem {
   id: number;
-  name: string;
+  displayName?: string;
   category: string;
   unit: string;
+  subCategory?: string | null;
   rawMaterialSize?: string | null;
+  rawMaterialGrade?: string | null;
   totalQuantity: number;
   availableQuantity: number;
   consumedQuantity: number;
   purchasePricePerUnit: number;
   totalValue?: number;
+  remainingMaterialValue?: number;
+  consumedMaterialValue?: number;
   status: string;
   notes?: string | null;
 }
@@ -195,6 +199,7 @@ export interface RevenueEntry {
 export interface Expense {
   id: number;
   category: string;
+  subCategory?: string | null;
   description: string;
   amount: number;
   expenseDate: string;
@@ -227,9 +232,11 @@ export interface ExpenseCategoryTotal {
 export interface ProfitReport {
   dateRange: { from: string | null; to: string | null };
   totalRevenue: number;
+  totalExpenses: number;
   totalRawMaterialCost: number;
   grossProfit: number;
   totalOperatingExpenses: number;
   netProfit: number;
+  rawMaterialBreakdown: ExpenseCategoryTotal[];
   expenseBreakdown: ExpenseCategoryTotal[];
 }

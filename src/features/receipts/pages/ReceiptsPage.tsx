@@ -1,4 +1,4 @@
-import { DeleteOutlined, EditOutlined, PlusOutlined, PrinterOutlined } from '@ant-design/icons';
+import { DeleteOutlined, EditOutlined, PrinterOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Form, Input, InputNumber, Modal, Popconfirm, Space, Table, Tooltip } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
@@ -9,7 +9,6 @@ import type { ReceiptItem, ReceiptListItem, ReceiptPrint } from '../../../shared
 import { notifyApiError } from '../../../shared/utils/apiErrors';
 import { formatCurrency } from '../../../shared/utils/formatters';
 import { tableLocale } from '../../../shared/utils/tableLocale';
-import ReceiptDrawer from '../components/ReceiptDrawer';
 import { deleteReceipt, getReceipt, getReceiptPrint, listReceipts, updateReceipt } from '../services/receiptsService';
 
 interface ReceiptEditValues {
@@ -27,7 +26,6 @@ export default function ReceiptsPage() {
   const [editForm] = Form.useForm<ReceiptEditValues>();
   const { message, notification } = App.useApp();
   const queryClient = useQueryClient();
-  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [editingReceiptId, setEditingReceiptId] = useState<number | null>(null);
   const [printData, setPrintData] = useState<ReceiptPrint | null>(null);
 
@@ -95,12 +93,6 @@ export default function ReceiptsPage() {
     editForm.resetFields();
   }, [editForm]);
 
-  const handleReceiptCreated = useCallback(async () => {
-    await queryClient.invalidateQueries({ queryKey: ['receipts'] });
-    await queryClient.invalidateQueries({ queryKey: ['revenue'] });
-    await queryClient.invalidateQueries({ queryKey: ['revenue-summary'] });
-  }, [queryClient]);
-
   const columns = useMemo<ColumnsType<ReceiptListItem>>(
     () => [
       { title: 'Receipt #', dataIndex: 'receiptNumber' },
@@ -143,11 +135,6 @@ export default function ReceiptsPage() {
     <>
       <PageHeader
         title="Receipts"
-        actions={
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => setIsDrawerOpen(true)}>
-            New Receipt
-          </Button>
-        }
       />
 
       <Table
@@ -156,12 +143,6 @@ export default function ReceiptsPage() {
         dataSource={receiptsQuery.data?.data ?? []}
         loading={receiptsQuery.isLoading}
         locale={tableLocale('No receipts found.')}
-      />
-
-      <ReceiptDrawer
-        isOpen={isDrawerOpen}
-        onClose={() => setIsDrawerOpen(false)}
-        onCreated={handleReceiptCreated}
       />
 
       <Modal

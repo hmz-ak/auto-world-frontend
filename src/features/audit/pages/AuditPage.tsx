@@ -23,10 +23,7 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs, { Dayjs } from 'dayjs';
 import PageHeader from '../../../shared/components/PageHeader';
-import {
-  KAMANI_TYPES_BY_CLIENT,
-  RAW_MATERIAL_SIZE_LABELS
-} from '../../../shared/constants/appConstants';
+import { KAMANI_TYPES_BY_CLIENT } from '../../../shared/constants/appConstants';
 import { useQueryErrorNotifications } from '../../../shared/hooks/useQueryErrorNotifications';
 import {
   AuditLog,
@@ -36,6 +33,7 @@ import {
 } from '../../../shared/types/domain';
 import { notifyApiError } from '../../../shared/utils/apiErrors';
 import { formatDate } from '../../../shared/utils/formatters';
+import { getInventoryItemLabel } from '../../../shared/utils/inventoryLabels';
 import { tableLocale } from '../../../shared/utils/tableLocale';
 import { ReceiptDrawer } from '../../receipts';
 import {
@@ -81,11 +79,6 @@ interface ProcessStepRow extends ManufacturingProcessStep {
 
 function formatKg(value: number | string | null | undefined): string {
   return `${Number(value ?? 0).toLocaleString('en-PK', { maximumFractionDigits: 2 })} kg`;
-}
-
-function getRawMaterialLabel(name: string, rawMaterialSize?: string | null): string {
-  const sizeLabel = rawMaterialSize ? RAW_MATERIAL_SIZE_LABELS[rawMaterialSize] ?? rawMaterialSize : null;
-  return sizeLabel ? `${name} (${sizeLabel})` : name;
 }
 
 function getCurrentProcessPhase(processSteps: ManufacturingProcessStep[]): string {
@@ -336,7 +329,7 @@ export default function AuditPage() {
         title: 'Raw Material',
         render: (_, record) => {
           const consumedItem = record.consumedItems?.[0];
-          return consumedItem ? getRawMaterialLabel(consumedItem.inventoryItemName, consumedItem.rawMaterialSize) : '-';
+          return consumedItem?.inventoryItemName ?? '-';
         }
       },
       {
@@ -381,7 +374,7 @@ export default function AuditPage() {
         title: 'Raw Material',
         render: (_, record) => {
           const consumedItem = record.consumedItems?.[0];
-          return consumedItem ? getRawMaterialLabel(consumedItem.inventoryItemName, consumedItem.rawMaterialSize) : '-';
+          return consumedItem?.inventoryItemName ?? '-';
         }
       },
       { title: 'Production Date', render: (_, record) => formatDate(record.productionDate) },
@@ -567,7 +560,7 @@ export default function AuditPage() {
               loading={rawMaterialsQuery.isLoading}
               options={(rawMaterialsQuery.data?.data ?? []).map((item) => ({
                 value: item.id,
-                label: `${getRawMaterialLabel(item.name, item.rawMaterialSize)} - ${formatKg(item.availableQuantity)} available`
+                label: `${getInventoryItemLabel(item)} - ${formatKg(item.availableQuantity)} available`
               }))}
             />
           </Form.Item>
@@ -823,14 +816,14 @@ export default function AuditPage() {
                     const hasEnoughStock = Number(item.availableQuantity) >= Number(processSheetLog?.totalWeightConsumed ?? 0);
                     return {
                       value: item.id,
-                      label: `${getRawMaterialLabel(item.name, item.rawMaterialSize)} - ${formatKg(item.availableQuantity)} available`,
+                      label: `${getInventoryItemLabel(item)} - ${formatKg(item.availableQuantity)} available`,
                       disabled: !hasEnoughStock
                     };
                   })}
                 />
                 {selectedProcessRawMaterial && (
                   <Typography.Text type="secondary">
-                    Selected: {getRawMaterialLabel(selectedProcessRawMaterial.name, selectedProcessRawMaterial.rawMaterialSize)}
+                    Selected: {getInventoryItemLabel(selectedProcessRawMaterial)}
                   </Typography.Text>
                 )}
                 {processRawMaterialHasStockViolation && (

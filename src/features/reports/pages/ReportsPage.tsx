@@ -1,7 +1,9 @@
 import { ArrowDownOutlined, ArrowUpOutlined } from '@ant-design/icons';
-import { App, Button, Card, Col, Descriptions, Input, Row, Space, Spin, Statistic, Typography } from 'antd';
+import { App, Button, Card, Col, DatePicker, Descriptions, Row, Space, Spin, Statistic, Tag, Typography } from 'antd';
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { endOfMonth, startOfMonth } from 'date-fns';
+import dayjs, { type Dayjs } from 'dayjs';
 import {
   Bar,
   BarChart,
@@ -16,15 +18,44 @@ import {
   YAxis
 } from 'recharts';
 import PageHeader from '../../../shared/components/PageHeader';
+import { INVENTORY_SUB_CATEGORY_LABELS } from '../../../shared/constants/appConstants';
 import { useQueryErrorNotifications } from '../../../shared/hooks/useQueryErrorNotifications';
 import type { ExpenseCategoryTotal, MonthlySeriesPoint } from '../../../shared/types/domain';
-import { formatCurrency } from '../../../shared/utils/formatters';
+import { formatCurrency, formatEnumLabel } from '../../../shared/utils/formatters';
 import { getMonthlySeries, getProfitReport } from '../services/reportsService';
 
 const COLORS = ['#0088FE', '#00C49F', '#FFBB28', '#FF8042', '#A28AFF', '#FF6B9D', '#22C55E', '#F97316'];
+const { RangePicker } = DatePicker;
+
+type DateRange = [Dayjs, Dayjs];
 
 function formatAxisCurrency(value: number): string {
-  return `PKR ${Number(value).toLocaleString('en-PK')}`;
+  const amount = Number(value);
+
+  if (Math.abs(amount) >= 1_000_000) {
+    return `Rs ${(amount / 1_000_000).toLocaleString('en-PK', { maximumFractionDigits: 1 })}M`;
+  }
+
+  if (Math.abs(amount) >= 1_000) {
+    return `Rs ${(amount / 1_000).toLocaleString('en-PK', { maximumFractionDigits: 0 })}K`;
+  }
+
+  return `Rs ${amount.toLocaleString('en-PK')}`;
+}
+
+function formatBreakdownLabel(value: string): string {
+  return INVENTORY_SUB_CATEGORY_LABELS[value] ?? formatEnumLabel(value);
+}
+
+function getDefaultDateRange(): DateRange {
+  return [dayjs(startOfMonth(new Date())), dayjs(endOfMonth(new Date()))];
+}
+
+function toApiRange(range: DateRange) {
+  return {
+    startDate: range[0].format('YYYY-MM-DD'),
+    endDate: range[1].format('YYYY-MM-DD')
+  };
 }
 
 function ExpenseTooltip({
@@ -45,7 +76,7 @@ function ExpenseTooltip({
 
   return (
     <Card size="small">
-      <Typography.Text strong>{item.category}</Typography.Text>
+      <Typography.Text strong>{formatEnumLabel(item.category)}</Typography.Text>
       <br />
       <Typography.Text>{formatCurrency(item.total)}</Typography.Text>
       <br />
@@ -83,38 +114,44 @@ function MonthlyTooltip({
 }
 
 export default function ReportsPage() {
-  const { message, notification } = App.useApp();
+  const { notification } = App.useApp();
   const [filters, setFilters] = useState<{ startDate?: string; endDate?: string } | null>(null);
-  const [draftStartDate, setDraftStartDate] = useState<string | undefined>();
-  const [draftEndDate, setDraftEndDate] = useState<string | undefined>();
+  const [dateRange, setDateRange] = useState<DateRange>(() => getDefaultDateRange());
   const reportQuery = useQuery({ queryKey: ['profit-report', filters], queryFn: () => getProfitReport(filters ?? {}), enabled: Boolean(filters) });
   const seriesQuery = useQuery({ queryKey: ['monthly-series', filters], queryFn: () => getMonthlySeries(filters ?? {}), enabled: Boolean(filters) });
   useQueryErrorNotifications(notification, [reportQuery, seriesQuery]);
 
   const report = reportQuery.data;
   const expenseBreakdown = report?.expenseBreakdown ?? [];
+  const allExpenseBreakdown = useMemo(
+    () => [...(report?.rawMaterialBreakdown ?? []), ...expenseBreakdown],
+    [expenseBreakdown, report?.rawMaterialBreakdown]
+  );
   const totalExpenseBreakdown = useMemo(
-    () => expenseBreakdown.reduce((sum, item) => sum + Number(item.total), 0),
-    [expenseBreakdown]
+    () => allExpenseBreakdown.reduce((sum, item) => sum + Number(item.total), 0),
+    [allExpenseBreakdown]
   );
   const isNetProfitPositive = Number(report?.netProfit ?? 0) >= 0;
   const isGenerating = Boolean(filters) && (reportQuery.isFetching || seriesQuery.isFetching);
 
-  function handleGenerateReport() {
-    if (!draftStartDate || !draftEndDate) {
-      message.warning('Please select a date range.');
+  function handleRangeChange(range: null | [Dayjs | null, Dayjs | null]) {
+    if (!range?.[0] || !range?.[1]) {
+      setDateRange(getDefaultDateRange());
       return;
     }
 
-    setFilters({ startDate: draftStartDate, endDate: draftEndDate });
+    setDateRange([range[0], range[1]]);
+  }
+
+  function handleGenerateReport() {
+    setFilters(toApiRange(dateRange));
   }
 
   return (
     <>
       <PageHeader title="Profit Reports" />
       <Space className="filter-row">
-        <Input type="date" onChange={(event) => setDraftStartDate(event.target.value || undefined)} />
-        <Input type="date" onChange={(event) => setDraftEndDate(event.target.value || undefined)} />
+        <RangePicker allowClear value={dateRange} onChange={handleRangeChange} />
         <Button type="primary" loading={isGenerating} onClick={handleGenerateReport}>Generate Report</Button>
       </Space>
 
@@ -140,8 +177,8 @@ export default function ReportsPage() {
               </Col>
               <Col xs={24} md={8}>
                 <Statistic
-                  title="Total Expenses"
-                  value={report.totalOperatingExpenses}
+                  title="Expenses"
+                  value={report.totalExpenses}
                   formatter={(value) => formatCurrency(value as number)}
                   valueStyle={{ color: '#cf1322' }}
                 />
@@ -160,9 +197,10 @@ export default function ReportsPage() {
 
           <Descriptions bordered size="middle" layout="horizontal" column={1}>
             <Descriptions.Item label="Total Revenue">{formatCurrency(report.totalRevenue)}</Descriptions.Item>
-            <Descriptions.Item label="- Raw Material Cost">({formatCurrency(report.totalRawMaterialCost)})</Descriptions.Item>
+            <Descriptions.Item label="- Raw Materials">({formatCurrency(report.totalRawMaterialCost)})</Descriptions.Item>
             <Descriptions.Item label="Gross Profit">{formatCurrency(report.grossProfit)}</Descriptions.Item>
-            <Descriptions.Item label="- Total Operating Expenses">({formatCurrency(report.totalOperatingExpenses)})</Descriptions.Item>
+            <Descriptions.Item label="- Operating Expenses">({formatCurrency(report.totalOperatingExpenses)})</Descriptions.Item>
+            <Descriptions.Item label="Total Expenses">({formatCurrency(report.totalExpenses)})</Descriptions.Item>
             <Descriptions.Item label="Net Profit / (Loss)">
               <Typography.Text strong style={{ color: isNetProfitPositive ? '#3f8600' : '#cf1322' }}>
                 {formatCurrency(report.netProfit)}
@@ -170,18 +208,32 @@ export default function ReportsPage() {
             </Descriptions.Item>
           </Descriptions>
 
+          <Card title="Raw Materials">
+            {report.rawMaterialBreakdown.length > 0 ? (
+              <Space wrap>
+                {report.rawMaterialBreakdown.map((row) => (
+                  <Tag key={row.category} color="red">
+                    {formatBreakdownLabel(row.category)}: {formatCurrency(row.total)}
+                  </Tag>
+                ))}
+              </Space>
+            ) : (
+              <Typography.Text type="secondary">No raw material costs in this date range.</Typography.Text>
+            )}
+          </Card>
+
           <Card title="Expense Breakdown">
             <ResponsiveContainer width="100%" height={300}>
               <PieChart width={400} height={300}>
-                <Pie data={expenseBreakdown} dataKey="total" nameKey="category" outerRadius={100}>
-                  {expenseBreakdown.map((entry, index) => (
+                <Pie data={allExpenseBreakdown} dataKey="total" nameKey="category" outerRadius={100}>
+                  {allExpenseBreakdown.map((entry, index) => (
                     <Cell key={entry.category} fill={COLORS[index % COLORS.length]} />
                   ))}
                 </Pie>
                 <Legend
                   formatter={(value) => {
-                    const row = expenseBreakdown.find((item) => item.category === value);
-                    return `${value}: ${formatCurrency(row?.total)}`;
+                    const row = allExpenseBreakdown.find((item) => item.category === value);
+                    return `${formatBreakdownLabel(String(value))}: ${formatCurrency(row?.total)}`;
                   }}
                 />
                 <Tooltip content={<ExpenseTooltip total={totalExpenseBreakdown} />} />
@@ -191,10 +243,10 @@ export default function ReportsPage() {
 
           <Card title="Revenue vs Expenses">
             <ResponsiveContainer width="100%" height={300}>
-              <BarChart data={seriesQuery.data ?? []}>
+              <BarChart data={seriesQuery.data ?? []} margin={{ top: 12, right: 24, bottom: 8, left: 24 }}>
                 <CartesianGrid strokeDasharray="3 3" />
                 <XAxis dataKey="month" />
-                <YAxis tickFormatter={formatAxisCurrency} />
+                <YAxis width={72} tickMargin={8} tickFormatter={formatAxisCurrency} />
                 <Tooltip content={<MonthlyTooltip />} />
                 <Legend />
                 <Bar dataKey="revenue" fill="#52c41a" />

@@ -79,6 +79,15 @@ body {
   margin-bottom: 16px;
 }
 
+.inventory-table .ant-table-cell {
+  white-space: nowrap;
+}
+
+.inventory-table .ant-table-cell-ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .report-loading-content {
   width: 100%;
   justify-content: center;

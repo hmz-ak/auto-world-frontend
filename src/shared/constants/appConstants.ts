@@ -3,6 +3,34 @@ export const DEFAULT_PAGE_SIZE = 20;
 export const INVENTORY_CATEGORIES = ['RAW_MATERIAL', 'CONSUMABLE', 'HARDWARE', 'PAINT', 'OTHER'] as const;
 export const INVENTORY_UNITS = ['KG', 'METER', 'PIECE', 'LITER', 'TON'] as const;
 export const INVENTORY_STATUSES = ['AVAILABLE', 'LOW_STOCK', 'OUT_OF_STOCK'] as const;
+export const INVENTORY_SUB_CATEGORIES_BY_CATEGORY: Record<string, string[]> = {
+  RAW_MATERIAL: ['SPRING_STEEL_FLAT_BAR'],
+  CONSUMABLE: [
+    'FURNACE_OIL',
+    'QUENCHING_OIL',
+    'GRINDING_CUTTING_WHEELS',
+    'WELDING_RODS',
+    'SHOT_PEENING_MEDIA'
+  ],
+  HARDWARE: ['CENTER_BOLTS', 'CLAMPS_CLIPS', 'BUSHES', 'EYE_PINS'],
+  PAINT: ['PRIMER', 'BLACK_PAINT_COATING', 'THINNER'],
+  OTHER: []
+};
+export const INVENTORY_SUB_CATEGORY_LABELS: Record<string, string> = {
+  SPRING_STEEL_FLAT_BAR: 'Spring steel flat bar / patti',
+  FURNACE_OIL: 'Furnace oil',
+  QUENCHING_OIL: 'Quenching oil',
+  GRINDING_CUTTING_WHEELS: 'Grinding/cutting wheels',
+  WELDING_RODS: 'Welding rods',
+  SHOT_PEENING_MEDIA: 'Shot peening media',
+  CENTER_BOLTS: 'Center bolts',
+  CLAMPS_CLIPS: 'Clamps / clips',
+  BUSHES: 'Bushes',
+  EYE_PINS: 'Eye pins',
+  PRIMER: 'Primer',
+  BLACK_PAINT_COATING: 'Black paint / coating',
+  THINNER: 'Thinner'
+};
 export const RAW_MATERIAL_SIZES = ['50_X_6', '50_X_8', '50_X_9', '60_X_8'] as const;
 export const RAW_MATERIAL_SIZE_LABELS: Record<string, string> = {
   '50_X_6': '50 × 6',
@@ -10,6 +38,7 @@ export const RAW_MATERIAL_SIZE_LABELS: Record<string, string> = {
   '50_X_9': '50 × 9',
   '60_X_8': '60 × 8'
 };
+export const RAW_MATERIAL_GRADES = ['SUP9', 'EN45', '5160', '55SI7', '60SI7', '51CRV4'] as const;
 
 export const KAMANI_TYPES_BY_CLIENT: Record<string, Array<{ kamaniType: string; weightKg: number }>> = {
   'New Asia': [
