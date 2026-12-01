@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Expense } from '../../shared/types/domain';
@@ -35,6 +35,21 @@ function mockSummary() {
     byCategory: [{ category: 'UTILITIES', total: 12000 }]
   });
 }
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+const twoRowsPage = {
+  data: [createExpense({ id: 1 }), createExpense({ id: 2, description: 'Water bill' })],
+  meta: { ...pageMeta, total: 2, totalPages: 1 }
+};
 
 describe('ExpensesPage', () => {
   beforeEach(() => {
@@ -110,5 +125,125 @@ describe('ExpensesPage', () => {
       expect(second).not.toHaveClass('ant-btn-loading');
     });
     expect(vi.mocked(expensesService.deleteExpense).mock.calls[0][0]).toBe(1);
+  });
+
+  it('should keep a spinner on every row whose delete is still in flight', async () => {
+    const user = userEvent.setup();
+    const firstDelete = deferred<{ deleted: true }>();
+    const secondDelete = deferred<{ deleted: true }>();
+    vi.mocked(expensesService.listExpenses).mockResolvedValue(twoRowsPage);
+    vi.mocked(expensesService.deleteExpense).mockImplementation((id) =>
+      id === 1 ? firstDelete.promise : secondDelete.promise
+    );
+
+    renderWithProviders(<ExpensesPage />);
+    await screen.findByText('Water bill');
+    const deleteButtons = () => screen.getAllByRole('button', { name: 'Delete expense' });
+    // The newest popconfirm is rendered last; the closed one can linger in the DOM.
+    const confirmLatestDelete = async () => {
+      const confirmButtons = await screen.findAllByRole('button', { name: 'Yes, delete' });
+      await user.click(confirmButtons[confirmButtons.length - 1]);
+    };
+
+    await user.click(deleteButtons()[0]);
+    await confirmLatestDelete();
+    await waitFor(() => expect(deleteButtons()[0]).toHaveClass('ant-btn-loading'));
+
+    await user.click(deleteButtons()[1]);
+    await confirmLatestDelete();
+
+    await waitFor(() => {
+      expect(deleteButtons()[0]).toHaveClass('ant-btn-loading');
+      expect(deleteButtons()[1]).toHaveClass('ant-btn-loading');
+    });
+
+    await act(async () => firstDelete.resolve({ deleted: true }));
+
+    await waitFor(() => expect(deleteButtons()[0]).not.toHaveClass('ant-btn-loading'));
+    expect(deleteButtons()[1]).toHaveClass('ant-btn-loading');
+  });
+
+  it('should keep the error state with a loading Retry while retrying a failed first load', async () => {
+    const user = userEvent.setup();
+    const retry = deferred<{ data: Expense[]; meta: typeof pageMeta }>();
+    vi.mocked(expensesService.listExpenses)
+      .mockRejectedValueOnce({ message: 'Network Error' })
+      .mockReturnValueOnce(retry.promise);
+
+    renderWithProviders(<ExpensesPage />);
+    await user.click(await screen.findByRole('button', { name: /retry/i }));
+
+    await waitFor(() => expect(screen.getByRole('button', { name: /retry/i })).toHaveClass('ant-btn-loading'));
+    expect(screen.getByText("Couldn't load expenses.")).toBeInTheDocument();
+    expect(screen.queryByText('No expenses found for the selected date range.')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /retry/i }));
+    expect(expensesService.listExpenses).toHaveBeenCalledTimes(2);
+
+    await act(async () => retry.reject({ message: 'Network Error' }));
+
+    await waitFor(() => expect(screen.getByRole('button', { name: /retry/i })).not.toHaveClass('ant-btn-loading'));
+    expect(screen.getByText("Couldn't load expenses.")).toBeInTheDocument();
+    expect(screen.queryByText('No expenses found for the selected date range.')).not.toBeInTheDocument();
+  });
+
+  it('should show a loading Retry when a refresh of cached expenses fails and is retried', async () => {
+    const user = userEvent.setup();
+    vi.mocked(expensesService.listExpenses)
+      .mockResolvedValueOnce({ data: [], meta: pageMeta })
+      .mockRejectedValueOnce({ message: 'Network Error' })
+      .mockReturnValueOnce(new Promise(() => undefined));
+
+    const { queryClient } = renderWithProviders(<ExpensesPage />);
+    await screen.findByText('No expenses found for the selected date range.');
+
+    await act(() => queryClient.refetchQueries({ queryKey: ['expenses'] }));
+    await user.click(await screen.findByRole('button', { name: /retry/i }));
+
+    await waitFor(() => expect(screen.getByRole('button', { name: /retry/i })).toHaveClass('ant-btn-loading'));
+    fireEvent.click(screen.getByRole('button', { name: /retry/i }));
+    expect(expensesService.listExpenses).toHaveBeenCalledTimes(3);
+  });
+
+  it('should keep the summary warning with a loading Retry while retrying a failed first load', async () => {
+    const user = userEvent.setup();
+    const retry = deferred<{ totalExpenses: number; byCategory: Array<{ category: string; total: number }> }>();
+    vi.mocked(expensesService.listExpenses).mockResolvedValue({ data: [], meta: pageMeta });
+    vi.mocked(expensesService.getExpensesSummary)
+      .mockRejectedValueOnce({ message: 'Network Error' })
+      .mockReturnValueOnce(retry.promise);
+
+    renderWithProviders(<ExpensesPage />);
+    await user.click(await screen.findByRole('button', { name: /retry/i }));
+
+    await waitFor(() => expect(screen.getByRole('button', { name: /retry/i })).toHaveClass('ant-btn-loading'));
+    expect(screen.getByText("Couldn't load the expense total.")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /retry/i }));
+    expect(expensesService.getExpensesSummary).toHaveBeenCalledTimes(2);
+
+    await act(async () => retry.reject({ message: 'Network Error' }));
+
+    await waitFor(() => expect(screen.getByRole('button', { name: /retry/i })).not.toHaveClass('ant-btn-loading'));
+    expect(screen.getByText("Couldn't load the expense total.")).toBeInTheDocument();
+  });
+
+  it('should show a loading summary Retry when a refresh of the cached total fails and is retried', async () => {
+    const user = userEvent.setup();
+    vi.mocked(expensesService.listExpenses).mockResolvedValue({ data: [], meta: pageMeta });
+    vi.mocked(expensesService.getExpensesSummary)
+      .mockResolvedValueOnce({ totalExpenses: 12000, byCategory: [] })
+      .mockRejectedValueOnce({ message: 'Network Error' })
+      .mockReturnValueOnce(new Promise(() => undefined));
+
+    const { queryClient } = renderWithProviders(<ExpensesPage />);
+    await screen.findByText(/Total Expenses/);
+
+    await act(() => queryClient.refetchQueries({ queryKey: ['expenses-summary'] }));
+    await user.click(await screen.findByRole('button', { name: /retry/i }));
+
+    await waitFor(() => expect(screen.getByRole('button', { name: /retry/i })).toHaveClass('ant-btn-loading'));
+    fireEvent.click(screen.getByRole('button', { name: /retry/i }));
+    expect(expensesService.getExpensesSummary).toHaveBeenCalledTimes(3);
   });
 });

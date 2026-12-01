@@ -1,5 +1,5 @@
 import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Card, DatePicker, Empty, Form, Input, InputNumber, Modal, Popconfirm, Select, Skeleton, Space, Table, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { endOfMonth, startOfMonth } from 'date-fns';
@@ -18,6 +18,8 @@ import { createExpense, deleteExpense, getExpensesSummary, listExpenses, updateE
 const { RangePicker } = DatePicker;
 
 type DateRange = [Dayjs, Dayjs];
+
+const DELETE_EXPENSE_MUTATION_KEY = ['delete-expense'];
 
 interface ExpenseFormValues {
   expenseDate?: Dayjs;
@@ -84,6 +86,7 @@ export default function ExpensesPage() {
     onError: (error) => notifyApiError(notification, error)
   });
   const deleteMutation = useMutation({
+    mutationKey: DELETE_EXPENSE_MUTATION_KEY,
     mutationFn: deleteExpense,
     onSuccess: async () => {
       message.success('Expense deleted.');
@@ -92,6 +95,14 @@ export default function ExpensesPage() {
     },
     onError: (error) => notifyApiError(notification, error)
   });
+  // useMutation only tracks its latest call; read every in-flight delete from the cache instead.
+  const pendingDeleteIds = useMutationState({
+    filters: { mutationKey: DELETE_EXPENSE_MUTATION_KEY, status: 'pending' },
+    select: (mutation) => mutation.state.variables as number
+  });
+  // Retrying a query that never loaded resets it to pending (isError false); errorUpdateCount survives the reset.
+  const expensesFailed = expensesQuery.isError || (expensesQuery.isPending && expensesQuery.errorUpdateCount > 0);
+  const summaryFailed = summaryQuery.isError || (summaryQuery.isPending && summaryQuery.errorUpdateCount > 0);
 
   const handleRangeChange = (range: null | [Dayjs | null, Dayjs | null]) => {
     if (!range?.[0] || !range?.[1]) {
@@ -140,20 +151,20 @@ export default function ExpensesPage() {
               cancelText="Cancel"
               okButtonProps={{ danger: true }}
             >
-              <Button aria-label="Delete expense" danger icon={<DeleteOutlined />} loading={deleteMutation.isPending && deleteMutation.variables === record.id} />
+              <Button aria-label="Delete expense" danger icon={<DeleteOutlined />} loading={pendingDeleteIds.includes(record.id)} />
             </Popconfirm>
           </Space>
         )
       }
     ],
-    [deleteMutation]
+    [deleteMutation, pendingDeleteIds]
   );
 
-  const expensesTableLocale = expensesQuery.isError
+  const expensesTableLocale = expensesFailed
     ? {
         emptyText: (
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Couldn't load expenses.">
-            <Button onClick={() => expensesQuery.refetch()}>Retry</Button>
+            <Button loading={expensesQuery.isFetching} onClick={() => expensesQuery.refetch()}>Retry</Button>
           </Empty>
         )
       }
@@ -167,15 +178,15 @@ export default function ExpensesPage() {
         <RangePicker allowClear value={dateRange} onChange={handleRangeChange} />
       </Space>
       <Card className="filter-row">
-        {summaryQuery.isPending ? (
-          <Skeleton active title={{ width: 240 }} paragraph={{ rows: 1 }} />
-        ) : summaryQuery.isError ? (
+        {summaryFailed ? (
           <Alert
             type="warning"
             showIcon
             message="Couldn't load the expense total."
-            action={<Button size="small" onClick={() => summaryQuery.refetch()}>Retry</Button>}
+            action={<Button size="small" loading={summaryQuery.isFetching} onClick={() => summaryQuery.refetch()}>Retry</Button>}
           />
+        ) : summaryQuery.isPending ? (
+          <Skeleton active title={{ width: 240 }} paragraph={{ rows: 1 }} />
         ) : (
           <Space direction="vertical" size="small">
             <Typography.Title level={4} style={{ margin: 0 }}>Total Expenses: {formatCurrency(summaryQuery.data.totalExpenses)}</Typography.Title>
