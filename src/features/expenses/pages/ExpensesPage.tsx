@@ -1,6 +1,6 @@
 import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Card, DatePicker, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Table, Tag, Typography } from 'antd';
+import { Alert, App, Button, Card, DatePicker, Empty, Form, Input, InputNumber, Modal, Popconfirm, Select, Skeleton, Space, Table, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { endOfMonth, startOfMonth } from 'date-fns';
 import dayjs, { type Dayjs } from 'dayjs';
@@ -140,7 +140,7 @@ export default function ExpensesPage() {
               cancelText="Cancel"
               okButtonProps={{ danger: true }}
             >
-              <Button aria-label="Delete expense" danger icon={<DeleteOutlined />} loading={deleteMutation.isPending} />
+              <Button aria-label="Delete expense" danger icon={<DeleteOutlined />} loading={deleteMutation.isPending && deleteMutation.variables === record.id} />
             </Popconfirm>
           </Space>
         )
@@ -148,6 +148,16 @@ export default function ExpensesPage() {
     ],
     [deleteMutation]
   );
+
+  const expensesTableLocale = expensesQuery.isError
+    ? {
+        emptyText: (
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Couldn't load expenses.">
+            <Button onClick={() => expensesQuery.refetch()}>Retry</Button>
+          </Empty>
+        )
+      }
+    : tableLocale('No expenses found for the selected date range.');
 
   return (
     <>
@@ -157,16 +167,27 @@ export default function ExpensesPage() {
         <RangePicker allowClear value={dateRange} onChange={handleRangeChange} />
       </Space>
       <Card className="filter-row">
-        <Space direction="vertical" size="small">
-          <Typography.Title level={4} style={{ margin: 0 }}>Total Expenses: {formatCurrency(summaryQuery.data?.totalExpenses)}</Typography.Title>
-          <Space wrap>
-            {(summaryQuery.data?.byCategory ?? []).map((row) => (
-              <Tag key={row.category} color={EXPENSE_CATEGORY_COLORS[row.category] ?? 'default'}>{formatEnumLabel(row.category)}: {formatCurrency(row.total)}</Tag>
-            ))}
+        {summaryQuery.isPending ? (
+          <Skeleton active title={{ width: 240 }} paragraph={{ rows: 1 }} />
+        ) : summaryQuery.isError ? (
+          <Alert
+            type="warning"
+            showIcon
+            message="Couldn't load the expense total."
+            action={<Button size="small" onClick={() => summaryQuery.refetch()}>Retry</Button>}
+          />
+        ) : (
+          <Space direction="vertical" size="small">
+            <Typography.Title level={4} style={{ margin: 0 }}>Total Expenses: {formatCurrency(summaryQuery.data.totalExpenses)}</Typography.Title>
+            <Space wrap>
+              {summaryQuery.data.byCategory.map((row) => (
+                <Tag key={row.category} color={EXPENSE_CATEGORY_COLORS[row.category] ?? 'default'}>{formatEnumLabel(row.category)}: {formatCurrency(row.total)}</Tag>
+              ))}
+            </Space>
           </Space>
-        </Space>
+        )}
       </Card>
-      <Table rowKey="id" columns={columns} dataSource={expensesQuery.data?.data ?? []} loading={expensesQuery.isLoading} locale={tableLocale('No expenses found for the selected date range.')} />
+      <Table rowKey="id" columns={columns} dataSource={expensesQuery.data?.data ?? []} loading={expensesQuery.isLoading} locale={expensesTableLocale} />
       <Modal title={editingExpense ? 'Edit Expense' : 'Add Expense'} open={isModalOpen} onCancel={() => setIsModalOpen(false)} onOk={() => form.submit()} confirmLoading={saveMutation.isPending}>
         <Form form={form} layout="vertical" onFinish={(values) => saveMutation.mutate(values)}>
           <Form.Item name="expenseDate" label="Expense Date" rules={[{ required: true }]}><DatePicker style={{ width: '100%' }} /></Form.Item>
